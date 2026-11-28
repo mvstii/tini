@@ -243,6 +243,18 @@ def test_queue_hides_other_versions_of_same_song(client, db):
     assert body["remaining"] == 1 and body["stale"] == 0
 
 
+def test_queue_hides_versions_of_songs_already_on_the_client(client, db):
+    """İstemcide bekleyen kartın (recent) başka sürümü sonraki yanıtta gelmez."""
+    h = register(client, "q6b@example.com")
+    a = mk_artist(db, "QW")
+    pending = lib_track(db, "q6b@example.com", "ZZQ000000051", a, "Hit")
+    lib_track(db, "q6b@example.com", "ZZQ000000052", a, "Hit - Remastered 2011")
+    lib_track(db, "q6b@example.com", "ZZQ000000053", a, "Baska")
+
+    body = client.get(f"/votes/queue?recent={pending.id}", headers=h).json()
+    assert [i["title"] for i in body["items"]] == ["Baska"]
+
+
 class FakeAdapter:
     def __init__(self, fail=False):
         self.calls = 0
