@@ -2,9 +2,11 @@
 
 Bu dosya Claude Code oturumları arasında köprüdür. **Her oturumun başında okunur; her aşama bitiminde ve oturum kapanmadan önce güncellenir.** Program planı ve kapsam: `docs/KESIF_PLANI.md`. Kalıcı proje kayıtları: `docs/DURUM.md`.
 
-Son güncelleme: 2026-11-28 (yerel `main` = `origin/main` = `a371d51`; Faz 7 "Oyla tutarlılığı" dalda, PR açılıyor; ayrıntı aşağıdaki ilk madde ve `docs/DURUM.md`)
+Son güncelleme: 2026-11-29 (yerel `main` = `origin/main` = `a371d51`; Faz 7 "Oyla tutarlılığı" dalda, PR açılıyor; ayrıntı aşağıdaki ilk madde ve `docs/DURUM.md`)
 
 ## Aktif durum
+
+- **29 Kasım 2026 (PR-B).** #119 main'de (`fea03c1`). Dal `refactor/oyla-bilesenler` (yalnız mobil): `_TopBar`/`_SwipeCard`/`openInSpotify` → `lib/ui/components/rating_components.dart`; analyze temiz, 147 test geçti. Geliştirici tüm planları onayladığını ve adım adım ilerlememi söyledi; efor modu `auto`. Sıradaki: kuyrukta tekrar eden şarkı araştırması, "kütüphane eskidi" canlı probu; "Tahminim" backend ucu gerektirir. Hatırlatma: Sideloadly imzası ~30 Kasım'da dolar.
 
 - **28 Kasım 2026 (Faz 7 · Oyla tutarlılığı).** Yerel `main` ile `origin/main` ayrışması #117 + #118 ile kapandı (`a371d51`); yedek dal `yedek/main-ayrisik-20261128` duruyor, silmek geliştiricinin kararı. Bu dal (`feat/oyla-tutarlilik`, yalnızca mobil): Oyla ekranı ortak bileşenlere hizalandı (`Breathing` iskelet nefesi, başlık hatası `StateNote` + "Yeniden dene", `Haptics.light()`, gömülü metinler `TiniStrings`'e); `CLAUDE.md` "Güncel durum" satırı düzeltildi. `flutter analyze` temiz, `flutter test` 147 geçti; telefonda doğrulanmadı. Ayrıntı: `DURUM.md` "Oyla ekranı tutarlılığı". **Açık / sıradaki (her biri ayrı plan + onay):** (1) PR-B: `_SwipeCard`/`_TopBar` → `lib/ui/components/`; (2) "Tahminim" ipucu: backend'de uç nokta yok; (3) kuyrukta tekrar eden şarkı (queue-4/5/7 kısmen ele aldı, kök neden araştırması açık); (4) "kütüphane eskidi" için #102 sonrası canlı prob; (5) Last.fm ticari izin borcu mağaza hazırlığından önce.
 

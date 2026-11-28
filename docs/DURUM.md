@@ -410,3 +410,8 @@ Kapsam (yalnızca mobil; backend/göç/bayrak yok; geliştirici onayı: "Senin �
 - **Bilinçli düşülen:** `_MessageCard` `StateNote`'a çevrilmedi (deste boyunda ve döner göstergeli; `StateNote` bunu ifade edemez). `_SwipeCard`/`_TopBar`'ın `lib/ui/components/`'e taşınması ayrı PR (onay bekliyor). "Tahminim" ipucu yapılmadı: backend'de uç nokta yok.
 - **Test:** Flutter `analyze` temiz, `flutter test` 147 geçti (6 yeni: iskelet nefesi, hata notu + yeniden deneme, 360×640'ta uzun hata notu taşmaz, eşik haptiği, `Breathing`, `Haptics.light`). Yeni API'li testler önce kırmızı (derleme hatası) sonra yeşil; 360×640 testi taşma koruması olarak ilk çalıştırmada yeşildi. Telefonda görsel doğrulama yapılmadı; yeni APK/IPA gerekir.
 - **Belge düzeltmesi:** `CLAUDE.md` "Güncel durum" satırı bayattı ("Faz 5 güncel"); Faz 0–6 tamam, güncel faz Faz 7 olarak düzeltildi.
+
+## Faz 7 · Oyla bileşenleri taşıma, PR-B (29 Kasım 2026, dal `refactor/oyla-bilesenler`)
+
+Kapsam (yalnızca mobil; davranış değişmedi; geliştirici onayı: "Hepsine ben planları ve onayları verdim"). `_TopBar`, `_SwipeCard` (+ `_SwipeOverlay`) ve `openInSpotify` `screens/rating_screen.dart`'tan `ui/components/rating_components.dart`'a taşındı; `RatingTopBar` ve `RatingSwipeCard` olarak genel oldu, `components.dart` dışa aktarır. `rating_screen.dart` 1187 → ~680 satır. `openInSpotify` `rating_screen.dart` üzerinden yeniden dışa aktarılır (`tracks_screen` importu değişmedi). `_cardDecoration`, `_SkeletonCard`, `_MessageCard`, `_ProfileBand` ekranda kaldı (ekrana özgü).
+- **Test:** `flutter analyze` temiz, `flutter test` 147/147 (yeni test yok; saf taşıma, mevcut kart/kaydırma/haptik testleri aynı kaldı). Telefonda doğrulanmadı.
