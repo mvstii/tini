@@ -8,6 +8,14 @@ abstract final class TiniStrings {
   static const voteN5 = 'Çok iyi';
   static const voteN6 = 'Efsane';
   static const voteLabels = [voteN1, voteN2, voteN3, voteN4, voteN5, voteN6];
+  static const predictionMine = 'Tahminim';
+
+  static String _voteLabel(int v) => v >= 1 && v <= voteLabels.length ? voteLabels[v - 1] : '$v';
+
+  /// "Tahminim: 5 · Çok iyi, senin oyun: 6 · Efsane"
+  static String predictionResult(int predicted, int vote) =>
+      '$predictionMine: $predicted · ${_voteLabel(predicted)}, senin oyun: $vote · ${_voteLabel(vote)}';
+
   static const skip = 'Dinlemedim · Geç';
 
   // Sekmeler

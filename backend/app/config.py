@@ -199,6 +199,19 @@ class ProfileSettings(BaseSettings):
     unheard_expired_score: float = -0.05
     # Beğeniler (kalp): oy almamış beğenilen parça zayıf, sönümlü örtük pozitif sayılır (vote=0).
     like_score: float = 0.25
+    # Tahminim (oy sonrası): sanatçı skoru persentili bu kesim noktalarıyla 1-6'ya eşlenir.
+    prediction_cutpoints: tuple[float, ...] = (1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6)
+    prediction_min_votes: int = 10  # bundan az oyu olan kullanıcıya tahmin gösterilmez
+    prediction_algo_version: str = "predict-1"
+
+    @field_validator("prediction_cutpoints")
+    @classmethod
+    def _valid_cutpoints(cls, v: tuple[float, ...]) -> tuple[float, ...]:
+        ordered = all(v[i] < v[i + 1] for i in range(len(v) - 1))
+        if len(v) != 5 or not ordered or any(not 0 < c < 1 for c in v):
+            raise ValueError("prediction_cutpoints: 5 elemanlı, artan, her biri (0,1) aralığında")
+        return v
+
     # Aktif öğrenme kuyruğu (Faz 5 S2)
     queue_algo_version: str = "queue-7"
     # Çeşitlilik (queue-7): son N parçadaki sanatçı/tür tekrar etmez; her `explore_every`'inci

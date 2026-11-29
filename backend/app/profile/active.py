@@ -17,13 +17,28 @@ def _key(seed: int, ident: int) -> str:
     return hashlib.sha256(f"{seed}:{ident}".encode()).hexdigest()
 
 
+def _percentile(score: float, ref_sorted: Sequence[float]) -> float:
+    below = bisect_left(ref_sorted, score)
+    equal = bisect_right(ref_sorted, score) - below
+    return (below + equal / 2) / len(ref_sorted)
+
+
 def uncertainty(score: float | None, ref_sorted: Sequence[float], unknown: float) -> float:
     if score is None or not ref_sorted:
         return unknown
-    below = bisect_left(ref_sorted, score)
-    equal = bisect_right(ref_sorted, score) - below
-    p = (below + equal / 2) / len(ref_sorted)
+    p = _percentile(score, ref_sorted)
     return 1.0 - abs(2.0 * p - 1.0)
+
+
+def predict_vote(
+    score: float | None, ref_sorted: Sequence[float], cutpoints: Sequence[float]
+) -> int | None:
+    """Skorun mid-rank persentilini kesim noktalarıyla 1-6'ya eşler (1 + p'den küçük kesim
+    sayısı). Skor ya da referans yoksa None."""
+    if score is None or not ref_sorted:
+        return None
+    p = _percentile(score, ref_sorted)
+    return 1 + sum(1 for c in cutpoints if c < p)
 
 
 def order_unresolved(tracks: Sequence[int], pool: set[int], seed: int) -> list[int]:

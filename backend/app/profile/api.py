@@ -1,4 +1,5 @@
 """POST /votes, GET /votes/current. Oy silinmez; değişiklik yeni olaydır."""
+import logging
 from datetime import UTC, datetime
 
 import httpx
@@ -35,7 +36,7 @@ from app.models import (
     VoteEvent,
 )
 from app.profile.active import diversify, order_active, order_unresolved
-from app.profile.active_service import artist_uncertainties, mark_awaiting
+from app.profile.active_service import artist_uncertainties, mark_awaiting, predicted_vote
 from app.profile.modes import name_clusters
 from app.profile.queue import pick_versions
 from app.profile.refill import maybe_refill
@@ -53,6 +54,7 @@ from app.profile.track_artists import merge_track_artists, track_artist_parts
 from app.profile.unheard import next_state
 from app.timing import Stages
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/votes")
 profile_router = APIRouter(prefix="/profile")
 
@@ -103,6 +105,7 @@ def cast_vote(
     db: Session = Depends(get_db),
     gcfg: GraphSettings = Depends(get_graph_settings),
     cfg: ProfileSettings = Depends(get_profile_settings),
+    rcfg: RecommendSettings = Depends(get_recommend_settings),
 ) -> dict:
     owned = db.scalar(
         select(UserTrackLink.id)
@@ -119,6 +122,13 @@ def cast_vote(
         )
     if owned is None and not _presented(db, user.id, body.track, gcfg):
         raise HTTPException(404, "Parça kütüphanede ya da listelerinde yok")
+    predicted = None
+    try:  # tahmin oy yazımından ÖNCE; hata oyu bozmaz (savepoint: DB hatası oturumu bozmaz)
+        with db.begin_nested():
+            predicted = predicted_vote(db, user.id, body.track, cfg, rcfg, gcfg)
+    except Exception:
+        log.exception("tahmin hesaplanamadı")
+        predicted = None
     ev = VoteEvent(
         user_id=user.id, track_id=body.track, vote=body.vote, source=_card_source(body.source)
     )
@@ -135,7 +145,10 @@ def cast_vote(
         artist_id = db.scalar(select(Track.artist_id).where(Track.id == body.track))
         get_worker().submit(("after_vote", artist_id), after_vote, body.track)
     maybe_refill(db, user, datetime.now(UTC), cfg)
-    return {"id": ev.id, "track": ev.track_id, "vote": ev.vote}
+    return {
+        "id": ev.id, "track": ev.track_id, "vote": ev.vote, "predicted": predicted,
+        "prediction_algo_version": cfg.prediction_algo_version,
+    }
 
 
 @router.post("/unheard", status_code=201)
