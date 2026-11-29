@@ -42,6 +42,7 @@ from app.profile.refill import maybe_refill
 from app.profile.sampled_queue import sampled_items
 from app.profile.scoring import VoteEvt, score_votes
 from app.profile.service import load_vote_view, rebuild_profile, unheard_statuses
+from app.profile.song_keys import remember_songs
 from app.profile.suggest import (
     _latest_profile,
     connected_adapter,
@@ -234,8 +235,10 @@ def queue(
             or_(UserTrackMeta.track_id.in_(voted), UserTrackMeta.track_id.in_(recent_set)),
         )
     ).all()
+    seen_hashes = remember_songs(db, user.id, voted_meta, cfg.queue_version_markers)
     keep = pick_versions(
-        [(t, r[2], r[3]) for t, r in fresh.items()], voted_meta, pool, cfg.queue_version_markers
+        [(t, r[2], r[3]) for t, r in fresh.items()], voted_meta, pool, cfg.queue_version_markers,
+        seen_hashes,
     )
     # Sanatçı: paylaşılan `track.artist_id`, yoksa kullanıcıya özel bağ (profille aynı kural).
     # Oylanan, kuyruğa girecek ve istemcideki parçalar tek sorguda çözülür.

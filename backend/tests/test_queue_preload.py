@@ -218,5 +218,6 @@ def test_queue8_query_count_is_bounded_and_independent_of_vote_count(client, db)
         many = measure()
     finally:
         app.dependency_overrides.pop(get_profile_settings, None)
-    assert few <= 20 and many <= 20, (few, many)
+    # +1 okuma, yeni oy varsa +2 (toplu `user_song_key` yazımı + commit; oy sayısından bağımsız).
+    assert few <= 23 and many <= 23, (few, many)
     assert db.scalar(select(VoteEvent.id).where(VoteEvent.user_id == u.id).limit(1)) is not None
