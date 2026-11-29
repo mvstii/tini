@@ -2,9 +2,11 @@
 
 Bu dosya Claude Code oturumları arasında köprüdür. **Her oturumun başında okunur; her aşama bitiminde ve oturum kapanmadan önce güncellenir.** Program planı ve kapsam: `docs/KESIF_PLANI.md`. Kalıcı proje kayıtları: `docs/DURUM.md`.
 
-Son güncelleme: 2026-11-29 (yerel `main` = `origin/main` = `a371d51`; Faz 7 "Oyla tutarlılığı" dalda, PR açılıyor; ayrıntı aşağıdaki ilk madde ve `docs/DURUM.md`)
+Son güncelleme: 2026-11-29 akşam (`main` = `origin/main` = `bb04322`; ayrıntı aşağıdaki ilk madde ve `docs/DURUM.md`)
 
 ## Aktif durum
+
+- **29 Kasım 2026 (akşam, devir).** main'de: #120 PR-B, #121 + #122 sürüm tekrarı (kalıcı `user_song_key` özeti, göç 0024), #123 `backend/requirements.lock`, #125 oy anında özet, #126 "Tahminim" (oy sonrası tahmin; `docs/TAHMINIM_PLAN.md`). APK (`tini-dagitim/app-release.apk`) ve imzasız IPA (`tini-dagitim/ipa/app-unsigned.ipa`) `bb04322`'den derlendi; Render `/health` 200. **Açık: #124** (yorum moderasyonu backend, göç 0025, CI yeşil) bilerek BİRLEŞTİRİLMEDİ: mobil ekranlar yok ve birleşirse mevcut uygulamada yorum yazmak 403 verir; mağaza hazırlığı (moderasyon mobil, gizlilik/KVKK, Last.fm izni, Apple) geliştirici söyleyene kadar başlamaz. Bırakılan: bellekteki hız sınırı (tek işlem, risk düşük). Sıradaki: geliştirici telefon denemesi (Sideloadly ile IPA yeniden imza, ~30 Kasım doluyor; Tahminim SnackBar; kuyrukta tekrar yok), "kütüphane eskidi" canlı prob (hesap girişi geliştiricide), Tahminim doğruluğu (MAE ≤ 1.2) ve ilk oy gecikmesi ölçümü. Yerel test Postgres'i: Docker `tini-test-pg` (localhost:55432); test DB'si canlı Neon'a ASLA yönlendirilmez. Aegis her aşamada kullanılacak (SPEC → implementer → reviewer-guard).
 
 - **29 Kasım 2026 (PR-B).** #119 main'de (`fea03c1`). Dal `refactor/oyla-bilesenler` (yalnız mobil): `_TopBar`/`_SwipeCard`/`openInSpotify` → `lib/ui/components/rating_components.dart`; analyze temiz, 147 test geçti. Geliştirici tüm planları onayladığını ve adım adım ilerlememi söyledi; efor modu `auto`. Sıradaki: kuyrukta tekrar eden şarkı araştırması, "kütüphane eskidi" canlı probu; "Tahminim" backend ucu gerektirir. Hatırlatma: Sideloadly imzası ~30 Kasım'da dolar.
 
