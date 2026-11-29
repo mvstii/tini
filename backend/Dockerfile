@@ -2,7 +2,8 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY . .
 # Yalnızca çalışma bağımlılıkları (pytest/ruff imaja girmez); kurulum hatası derlemeyi düşürür.
-RUN pip install --no-cache-dir .
+# requirements.lock sürümleri sabitler (uv pip compile; yenilemek için dosya başındaki komut).
+RUN pip install --no-cache-dir -c requirements.lock .
 # Root olmayan kullanıcı: kapsayıcı ele geçirilirse yetki sınırlı kalır.
 RUN useradd --create-home --uid 10001 tini && chown -R tini:tini /app
 USER tini
