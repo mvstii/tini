@@ -635,6 +635,49 @@ void main() {
       expect(find.text('Alpha'), findsOneWidget);
     });
 
+    for (final predicted in <Object?>[5, null]) {
+      testWidgets('vote snackbar shows the prediction only when predicted=$predicted is set', (
+        tester,
+      ) async {
+        final api = _api((req) async {
+          if (req.url.path == '/votes/history') {
+            return http.Response(jsonEncode({'total': 0, 'items': []}), 200);
+          }
+          if (req.url.path == '/votes/queue') {
+            return http.Response.bytes(
+              utf8.encode(
+                jsonEncode({
+                  'remaining': 2,
+                  'stale': 0,
+                  'items': [
+                    {'track': 1, 'title': 'Alpha', 'artists': ['A']},
+                    {'track': 2, 'title': 'Beta', 'artists': ['B']},
+                  ],
+                }),
+              ),
+              200,
+            );
+          }
+          if (req.method == 'POST' && req.url.path == '/votes') {
+            return http.Response(jsonEncode({'predicted': predicted}), 201);
+          }
+          return http.Response('{}', 200);
+        }, _MemoryStorage()..data['session'] = 'T');
+        await api.restore();
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: RatingScreen(api: api))));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('vote-6')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.text('Tahminim: 5 · Çok iyi, senin oyun: 6 · Efsane'),
+          predicted == null ? findsNothing : findsOneWidget,
+        );
+        await tester.pumpAndSettle(const Duration(seconds: 3));
+      });
+    }
+
     testWidgets('a failed summary load shows the shared error note and retry reloads', (
       tester,
     ) async {

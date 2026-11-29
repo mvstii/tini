@@ -427,8 +427,13 @@ class Api {
   }
 
   /// Oy silinmez; her çağrı yeni bir olaydır. `source`: kuyruk kartının kaynağı (kalite ölçümü).
-  Future<void> castVote(int track, int vote, {String? source}) => _send('POST', '/votes',
-      {'track': track, 'vote': vote, 'source': ?source});
+  /// Döner: sunucunun `predicted` alanı (kullanıcının tahmini); yoksa/geçersizse null.
+  Future<int?> castVote(int track, int vote, {String? source}) async {
+    final body = await _send('POST', '/votes',
+        {'track': track, 'vote': vote, 'source': ?source});
+    final p = body['predicted'];
+    return p is int ? p : null;
+  }
 
   /// "Sonra dinle" listesine ekler / çıkarır (oy değildir).
   Future<void> addLater(int track) => _send('POST', '/later', {'track': track});

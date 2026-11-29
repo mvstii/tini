@@ -215,9 +215,10 @@ class _RatingScreenState extends State<RatingScreen> {
     unawaited(
       _sender.enqueue(() async {
         var saved = false;
+        int? predicted;
         await _guard(() async {
           if (vote != null) {
-            await widget.api.castVote(
+            predicted = await widget.api.castVote(
               item.track,
               vote,
               source: item.sourceLabel,
@@ -232,6 +233,17 @@ class _RatingScreenState extends State<RatingScreen> {
         });
         if (!saved && mounted) {
           _queue.putBack(item); // kayıt başarısızsa kart geri gelir
+        }
+        final p = predicted;
+        if (saved && vote != null && p != null && mounted) {
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(TiniStrings.predictionResult(p, vote)),
+                duration: const Duration(seconds: 2),
+              ),
+            );
         }
       }),
     );

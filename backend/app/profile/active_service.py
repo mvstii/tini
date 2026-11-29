@@ -3,14 +3,14 @@ import threading
 from collections import OrderedDict
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import GraphSettings, ProfileSettings, RecommendSettings
 from app.graph.matrix import GraphMatrix
 from app.graph.service import get_matrix
-from app.models import TasteProfile, UnheardEvent
-from app.profile.active import uncertainty
+from app.models import TasteProfile, Track, UnheardEvent, UserTrackArtist, VoteEvent
+from app.profile.active import predict_vote, uncertainty
 from app.recommend.ppr import artist_scores
 
 UNSET: Any = object()  # "ön yüklenmedi" işareti (None geçerli bir değerdir: profil yok)
@@ -70,6 +70,46 @@ def artist_uncertainties(
     return {
         a: uncertainty(scores.get(a), ref, pcfg.active_unknown_uncertainty) for a in artist_ids
     }
+
+
+def predicted_vote(
+    db: Session, user_id, track_id: int, pcfg: ProfileSettings, rcfg: RecommendSettings,
+    gcfg: GraphSettings,
+) -> int | None:
+    """Oy yazılmadan ÖNCE çağrılır: son profil anlık görüntüsünde bu oy yoktur. Her uç durumda
+    (az oy, önceki oy, profil/graf/sanatçı/skor yok) None."""
+    total, prior = db.execute(
+        select(
+            func.count(VoteEvent.track_id.distinct()),  # eşik: olay değil FARKLI parça sayısı
+            func.count().filter(VoteEvent.track_id == track_id),
+        ).where(
+            VoteEvent.user_id == user_id
+        )
+    ).one()
+    if prior or total < pcfg.prediction_min_votes:
+        return None
+    row = db.scalar(
+        select(TasteProfile)
+        .where(TasteProfile.user_id == user_id)
+        .order_by(TasteProfile.version.desc())
+        .limit(1)
+    )
+    if row is None:
+        return None
+    artist = db.scalar(
+        select(func.coalesce(Track.artist_id, UserTrackArtist.artist_id))
+        .select_from(Track)
+        .outerjoin(
+            UserTrackArtist,
+            (UserTrackArtist.track_id == Track.id) & (UserTrackArtist.user_id == user_id),
+        )
+        .where(Track.id == track_id)
+    )
+    built = get_matrix(db, gcfg)
+    if artist is None or built is None:
+        return None
+    ref, scores = _cached_scores(built[1], row, rcfg)
+    return predict_vote(scores.get(artist), ref, pcfg.prediction_cutpoints)
 
 
 def mark_awaiting(db: Session, user_id, served_pool: set[int], statuses) -> None:
