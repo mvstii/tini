@@ -280,6 +280,21 @@ def test_voted_song_versions_stay_hidden_after_meta_expires(client, db):
     assert [i["title"] for i in body["items"]] == ["Baska"]
 
 
+def test_vote_remembers_song_even_if_queue_never_called(client, db):
+    """Oy anında özet yazılır: kuyruk çağrılmadan meta silinse de başka sürüm dönmez."""
+    h = register(client, "q6d@example.com")
+    a = mk_artist(db, "QY")
+    voted = lib_track(db, "q6d@example.com", "ZZQ000000071", a, "Hit")
+    client.post("/votes", json={"track": voted.id, "vote": 5}, headers=h)
+    db.query(UserTrackMeta).filter(UserTrackMeta.track_id == voted.id).delete()
+    db.commit()
+    lib_track(db, "q6d@example.com", "ZZQ000000072", a, "Hit (Deluxe)")
+    lib_track(db, "q6d@example.com", "ZZQ000000073", a, "Baska")
+
+    body = client.get("/votes/queue", headers=h).json()
+    assert [i["title"] for i in body["items"]] == ["Baska"]
+
+
 class FakeAdapter:
     def __init__(self, fail=False):
         self.calls = 0

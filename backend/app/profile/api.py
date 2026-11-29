@@ -124,6 +124,13 @@ def cast_vote(
     )
     db.add(ev)
     db.commit()
+    # Meta TTL ile silinebilir; oyun şarkı özeti oy anında kalıcılaşır (queue'dan bağımsız).
+    meta = db.execute(
+        select(UserTrackMeta.title, UserTrackMeta.artist_names).where(
+            UserTrackMeta.user_id == user.id, UserTrackMeta.track_id == body.track
+        )
+    ).all()
+    remember_songs(db, user.id, meta, cfg.queue_version_markers)
     if gcfg.auto_expand:
         artist_id = db.scalar(select(Track.artist_id).where(Track.id == body.track))
         get_worker().submit(("after_vote", artist_id), after_vote, body.track)
