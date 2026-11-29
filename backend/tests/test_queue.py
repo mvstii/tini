@@ -243,6 +243,43 @@ def test_queue_hides_other_versions_of_same_song(client, db):
     assert body["remaining"] == 1 and body["stale"] == 0
 
 
+def test_queue_hides_versions_of_songs_already_on_the_client(client, db):
+    """İstemcide bekleyen kartın (recent) başka sürümü sonraki yanıtta gelmez."""
+    h = register(client, "q6b@example.com")
+    a = mk_artist(db, "QW")
+    pending = lib_track(db, "q6b@example.com", "ZZQ000000051", a, "Hit")
+    lib_track(db, "q6b@example.com", "ZZQ000000052", a, "Hit - Remastered 2011")
+    lib_track(db, "q6b@example.com", "ZZQ000000053", a, "Baska")
+
+    body = client.get(f"/votes/queue?recent={pending.id}", headers=h).json()
+    assert [i["title"] for i in body["items"]] == ["Baska"]
+
+
+def test_song_hash_is_stable_and_hides_the_title():
+    from app.profile.queue import pick_versions, song_hash, song_key
+
+    h = song_hash(song_key("Hit (Remastered)", ["A"], MARKERS))
+    assert h == song_hash(song_key("Hit", ["A"], MARKERS))
+    assert len(h) == 64 and "hit" not in h
+    assert pick_versions([(1, "Hit - Mono", ["A"])], [], set(), MARKERS, {h}) == set()
+
+
+def test_voted_song_versions_stay_hidden_after_meta_expires(client, db):
+    """Oylanmış şarkının meta satırı silinse (TTL purge) bile başka sürümü dönmez."""
+    h = register(client, "q6c@example.com")
+    a = mk_artist(db, "QX")
+    voted = lib_track(db, "q6c@example.com", "ZZQ000000061", a, "Hit")
+    client.post("/votes", json={"track": voted.id, "vote": 5}, headers=h)
+    client.get("/votes/queue", headers=h)  # özeti kaydeder
+    db.query(UserTrackMeta).filter(UserTrackMeta.track_id == voted.id).delete()
+    db.commit()
+    lib_track(db, "q6c@example.com", "ZZQ000000062", a, "Hit (Deluxe)")
+    lib_track(db, "q6c@example.com", "ZZQ000000063", a, "Baska")
+
+    body = client.get("/votes/queue", headers=h).json()
+    assert [i["title"] for i in body["items"]] == ["Baska"]
+
+
 class FakeAdapter:
     def __init__(self, fail=False):
         self.calls = 0

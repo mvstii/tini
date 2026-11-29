@@ -1,7 +1,7 @@
 """Oylama kuyruğu sıralaması (saf): aynı girdi ve tohum aynı sırayı üretir."""
 import hashlib
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from functools import lru_cache
 
 from app.catalog.names import normalize_name
@@ -34,20 +34,27 @@ def song_key(title: str, artists: list[str] | None, markers: Iterable[str]) -> t
     return name, normalize_name(artists[0]) if artists else ""
 
 
+def song_hash(key: tuple[str, str]) -> str:
+    """`song_key`'in tek yönlü özeti: başlık/sanatçı saklanmadan oylanmış şarkı anılır."""
+    return hashlib.sha256("".join(key).encode()).hexdigest()
+
+
 def pick_versions(
     entries: Iterable[tuple[int, str, list[str] | None]],
     voted: Iterable[tuple[str, list[str] | None]],
     pool: set[int],
     markers: Iterable[str],
+    seen_hashes: Collection[str] = (),
 ) -> set[int]:
     """entries: (track_id, başlık, sanatçılar). Oylanmış bir sürümü olan şarkıyı eler; kalan
     her şarkıdan tek parça bırakır (havuzdaki, yoksa en düşük kimlik). Dönen: korunan kimlikler."""
     markers = tuple(markers)
     seen = {song_key(t, a, markers) for t, a in voted}
+    stored = set(seen_hashes)  # meta satırı silinmiş eski oylar da sayılır
     best: dict[tuple[str, str], int] = {}
     for track, title, artists in sorted(entries, key=lambda e: e[0]):
         key = song_key(title, artists, markers)
-        if key in seen:
+        if key in seen or song_hash(key) in stored:
             continue
         cur = best.get(key)
         if cur is None or (track in pool and cur not in pool):

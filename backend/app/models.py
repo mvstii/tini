@@ -480,6 +480,20 @@ class TrackLike(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now)
 
 
+class UserSongKey(Base):
+    """Oylanmış şarkının tek yönlü özeti (`song_key` SHA-256): başlık/sanatçı saklanmaz. Meta TTL
+    ile silinse de aynı şarkının başka sürümünün kuyruğa dönmesini önler. Kullanıcıya özel; hesap
+    silinince tamamen silinir."""
+
+    __tablename__ = "user_song_key"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True
+    )
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now)
+
+
 class TrackComment(Base):
     """Parça yorumu (test kullanıcıları arasında herkese açık). Yalnızca kullanıcının kendi metni;
     Spotify verisi içermez. Moderasyon (şikayet/engelleme) son fazda eklenecek."""

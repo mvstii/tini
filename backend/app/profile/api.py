@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
@@ -42,6 +42,7 @@ from app.profile.refill import maybe_refill
 from app.profile.sampled_queue import sampled_items
 from app.profile.scoring import VoteEvt, score_votes
 from app.profile.service import load_vote_view, rebuild_profile, unheard_statuses
+from app.profile.song_keys import remember_songs
 from app.profile.suggest import (
     _latest_profile,
     connected_adapter,
@@ -227,13 +228,17 @@ def queue(
     # süresi dolmuş parçalar kütüphane yenilemesiyle geri gelmez, sayılmaz.
     stale = sum(1 for r in rows if r[0] not in fresh and r[0] not in expired)
     fresh = {t: r for t, r in fresh.items() if t not in expired and t not in recent_set}
+    # Oylananların ve istemcide bekleyen kartların başlıkları: aynı şarkının başka sürümü elenir.
     voted_meta = db.execute(
         select(UserTrackMeta.title, UserTrackMeta.artist_names).where(
-            UserTrackMeta.user_id == user.id, UserTrackMeta.track_id.in_(voted)
+            UserTrackMeta.user_id == user.id,
+            or_(UserTrackMeta.track_id.in_(voted), UserTrackMeta.track_id.in_(recent_set)),
         )
     ).all()
+    seen_hashes = remember_songs(db, user.id, voted_meta, cfg.queue_version_markers)
     keep = pick_versions(
-        [(t, r[2], r[3]) for t, r in fresh.items()], voted_meta, pool, cfg.queue_version_markers
+        [(t, r[2], r[3]) for t, r in fresh.items()], voted_meta, pool, cfg.queue_version_markers,
+        seen_hashes,
     )
     # Sanatçı: paylaşılan `track.artist_id`, yoksa kullanıcıya özel bağ (profille aynı kural).
     # Oylanan, kuyruğa girecek ve istemcideki parçalar tek sorguda çözülür.
