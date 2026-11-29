@@ -381,6 +381,23 @@ def get_session_purge_settings() -> SessionPurgeSettings:
     return SessionPurgeSettings()
 
 
+class ModerationSettings(BaseSettings):
+    """Yorum moderasyonu. MODERATION_ öneki."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="MODERATION_", extra="ignore")
+
+    report_hide_threshold: int = 3  # bu kadar farklı şikayetçide yorum gizlenir
+    comment_limit: int = 10  # kullanıcı başına pencere içinde en çok yorum
+    comment_window_seconds: int = 600
+    report_limit: int = 30  # report/block uçları: kullanıcı başına pencere içinde en çok
+    report_window_seconds: int = 600
+
+
+@lru_cache
+def get_moderation_settings() -> ModerationSettings:
+    return ModerationSettings()
+
+
 @lru_cache
 def get_artwork_settings() -> ArtworkSettings:
     return ArtworkSettings()

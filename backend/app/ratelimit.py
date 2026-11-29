@@ -7,7 +7,7 @@ from math import ceil
 
 from fastapi import HTTPException, Request
 
-from app.config import AuthSettings, MediaLimitSettings, PhotoSettings
+from app.config import AuthSettings, MediaLimitSettings, PhotoSettings, get_moderation_settings
 
 SWEEP_EVERY = 256  # bu kadar vuruşta bir tüm anahtarlar süpürülür
 
@@ -91,6 +91,20 @@ def get_media_limiter() -> SlidingWindowLimiter:
     """/preview ve /artists/images: kullanıcı başına pencere içinde en çok `limit` istek."""
     s = MediaLimitSettings()
     return SlidingWindowLimiter(s.limit, s.window_seconds)
+
+
+@lru_cache
+def get_comment_limiter() -> SlidingWindowLimiter:
+    """Yorum yazma: kullanıcı başına pencere içinde en çok `comment_limit`."""
+    s = get_moderation_settings()
+    return SlidingWindowLimiter(s.comment_limit, s.comment_window_seconds)
+
+
+@lru_cache
+def get_report_limiter() -> SlidingWindowLimiter:
+    """Şikâyet/engel uçları: kullanıcı başına pencere içinde en çok `report_limit`."""
+    s = get_moderation_settings()
+    return SlidingWindowLimiter(s.report_limit, s.report_window_seconds)
 
 
 def check_media_limit(user_id: object, limiter: SlidingWindowLimiter) -> None:

@@ -132,5 +132,15 @@ def delete_me(
 
 
 @router.get("/me")
-def me(user: User = Depends(current_user)) -> dict[str, str]:
-    return {"id": str(user.id), "email": user.email}
+def me(user: User = Depends(current_user)) -> dict[str, str | bool]:
+    return {
+        "id": str(user.id), "email": user.email,
+        "terms_accepted": user.terms_accepted_at is not None,
+    }
+
+
+@router.post("/me/terms", status_code=204)
+def accept_terms(user: User = Depends(current_user), db: Session = Depends(get_db)) -> None:
+    if user.terms_accepted_at is None:
+        user.terms_accepted_at = datetime.now(UTC)
+        db.commit()

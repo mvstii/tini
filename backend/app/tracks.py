@@ -7,15 +7,25 @@ from datetime import UTC, datetime, timedelta
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
+from app.config import get_moderation_settings, get_settings
 from app.connect import get_http
 from app.deps import current_user, get_db
-from app.models import ListenLater, Track, TrackComment, TrackLike, User, UserTrackMeta
+from app.models import (
+    CommentReport,
+    ListenLater,
+    Track,
+    TrackComment,
+    TrackLike,
+    User,
+    UserBlock,
+    UserTrackMeta,
+)
 from app.profile.suggest import connected_adapter
+from app.ratelimit import check_media_limit, get_comment_limiter, get_report_limiter
 from app.recommend.api import _service_adapter
 
 search_router = APIRouter(tags=["search"])
@@ -286,6 +296,7 @@ def _comment_out(c: TrackComment, me) -> dict:
         "created_at": c.created_at.isoformat(),
         "edited_at": c.edited_at.isoformat() if c.edited_at else None,
         "mine": c.user_id == me,
+        "hidden": c.hidden_at is not None,
     }
 
 
@@ -304,9 +315,16 @@ def list_comments(
     http: httpx.Client = Depends(get_http),
 ) -> dict:
     _track_or_404(db, track_id)
+    blocked = select(UserBlock.blocked_id).where(UserBlock.blocker_id == user.id)
     rows = db.scalars(
         select(TrackComment)
-        .where(TrackComment.track_id == track_id)
+        .where(
+            TrackComment.track_id == track_id,
+            or_(
+                TrackComment.user_id == user.id,
+                (TrackComment.hidden_at.is_(None)) & TrackComment.user_id.not_in(blocked),
+            ),
+        )
         .order_by(TrackComment.created_at.desc(), TrackComment.id.desc())
         .limit(200)
     ).all()
@@ -321,8 +339,12 @@ def add_comment(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    if user.terms_accepted_at is None:
+        raise HTTPException(403, "Kullanım koşullarını onayla")
     _track_or_404(db, track_id)
-    c = TrackComment(user_id=user.id, track_id=track_id, body=_clean(body))
+    text = _clean(body)
+    check_media_limit(user.id, get_comment_limiter())
+    c = TrackComment(user_id=user.id, track_id=track_id, body=text)
     db.add(c)
     db.commit()
     db.refresh(c)
@@ -358,4 +380,83 @@ def delete_comment(
     comment_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> None:
     db.delete(_own_comment(db, user, comment_id))
+    db.commit()
+
+
+# ---- Moderasyon --------------------------------------------------------------------------------
+
+
+class ReportIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=200)
+
+
+def _visible_comment(db: Session, comment_id: int, lock: bool = False) -> TrackComment:
+    c = db.get(TrackComment, comment_id, with_for_update=lock)
+    if c is None or c.hidden_at is not None:
+        raise HTTPException(404, "Yorum yok")
+    return c
+
+
+@comments_router.post("/comments/{comment_id}/report", status_code=204)
+def report_comment(
+    comment_id: int,
+    body: ReportIn | None = None,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    check_media_limit(user.id, get_report_limiter())
+    # satır kilidi: eşzamanlı şikâyetlerde sayım/gizleme yarışını serileştirir
+    c = _visible_comment(db, comment_id, lock=True)
+    if c.user_id == user.id:
+        raise HTTPException(400, "Kendi yorumunu şikâyet edemezsin")
+    # UNIQUE ihlali (tekrar/yarış) sessizce yutulur: idempotent
+    db.execute(
+        insert(CommentReport)
+        .values(comment_id=c.id, reporter_id=user.id, reason=body.reason if body else None)
+        .on_conflict_do_nothing(index_elements=["comment_id", "reporter_id"])
+    )
+    n = db.scalar(
+        select(func.count()).select_from(CommentReport).where(CommentReport.comment_id == c.id)
+    )
+    if n >= get_moderation_settings().report_hide_threshold and c.hidden_at is None:
+        c.hidden_at = datetime.now(UTC)
+    db.commit()
+
+
+@comments_router.post("/comments/{comment_id}/block", status_code=204)
+def block_author(
+    comment_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> None:
+    check_media_limit(user.id, get_report_limiter())
+    c = _visible_comment(db, comment_id)
+    if c.user_id == user.id:
+        raise HTTPException(400, "Kendini engelleyemezsin")
+    db.execute(
+        insert(UserBlock)
+        .values(blocker_id=user.id, blocked_id=c.user_id)
+        .on_conflict_do_nothing(index_elements=["blocker_id", "blocked_id"])
+    )
+    db.commit()
+
+
+@comments_router.get("/me/blocks")
+def list_blocks(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[dict]:
+    rows = db.scalars(
+        select(UserBlock).where(UserBlock.blocker_id == user.id).order_by(UserBlock.id.desc())
+        .limit(200)
+    ).all()
+    return [
+        {"id": b.id, "author": _author(b.blocked_id), "created_at": b.created_at.isoformat()}
+        for b in rows
+    ]
+
+
+@comments_router.delete("/me/blocks/{block_id}", status_code=204)
+def remove_block(
+    block_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> None:
+    b = db.get(UserBlock, block_id)
+    if b is None or b.blocker_id != user.id:
+        raise HTTPException(404, "Engel yok")
+    db.delete(b)
     db.commit()
