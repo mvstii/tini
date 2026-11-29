@@ -131,9 +131,16 @@ def test_search_validates_query_and_maps_service_errors(client, db, monkeypatch)
 # ---- Yorumlar ----------------------------------------------------------------------------------
 
 
+def _agreed(client, email):  # noqa: F811
+    """Kayıt + kullanım koşulları onayı (yorum yazmak için gerekir)."""
+    h = register(client, email)
+    assert client.post("/me/terms", headers=h).status_code == 204
+    return h
+
+
 def test_comments_are_public_pseudonymous_and_ownership_checked(client, db):  # noqa: F811
-    h1 = register(client, "c1@example.com")
-    h2 = register(client, "c2@example.com")
+    h1 = _agreed(client, "c1@example.com")
+    h2 = _agreed(client, "c2@example.com")
     t = lib_track(db, "c1@example.com", "ZZC000000001", mk_artist(db, "CA"), "Yorumlu")
     r = client.post(f"/tracks/{t.id}/comments", json={"body": "  Harika  "}, headers=h1)
     assert r.status_code == 201
@@ -153,7 +160,7 @@ def test_comments_are_public_pseudonymous_and_ownership_checked(client, db):  # 
 
 
 def test_comments_validation(client, db):  # noqa: F811
-    h = register(client, "c3@example.com")
+    h = _agreed(client, "c3@example.com")
     t = lib_track(db, "c3@example.com", "ZZC000000002", mk_artist(db, "CB"), "V")
     url = f"/tracks/{t.id}/comments"
     assert client.post(url, json={"body": ""}, headers=h).status_code == 422
@@ -165,7 +172,7 @@ def test_comments_validation(client, db):  # noqa: F811
 
 
 def test_account_deletion_removes_later_and_comments(client, db):  # noqa: F811
-    h = register(client, "c4@example.com")
+    h = _agreed(client, "c4@example.com")
     t = lib_track(db, "c4@example.com", "ZZC000000003", mk_artist(db, "CC"), "S")
     client.post("/later", json={"track": t.id}, headers=h)
     client.post(f"/tracks/{t.id}/comments", json={"body": "x"}, headers=h)
