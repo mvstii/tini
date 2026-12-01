@@ -154,6 +154,26 @@ class RatingTopBar extends StatelessWidget {
   }
 }
 
+/// Az önce oylanan/geçilen kartın görsel "hayaleti": kuyruktan çoktan çıkmıştır, yalnız
+/// uçarak çıkış animasyonu için çizilir. [seq] hayaleti doğru karta bağlar.
+class RatingLeaving {
+  const RatingLeaving({
+    required this.item,
+    required this.vote,
+    required this.later,
+    required this.startDx,
+    required this.seq,
+  });
+  final QueueItem item;
+  final int? vote;
+  final bool later;
+  final double startDx;
+  final int seq;
+
+  /// 1-3 ve "Dinlemedim" sola, 4-6 ve "Sonra dinle" sağa uçar.
+  bool get toRight => later || (vote != null && vote! >= 4);
+}
+
 class RatingSwipeCard extends StatefulWidget {
   const RatingSwipeCard({
     super.key,
@@ -166,6 +186,9 @@ class RatingSwipeCard extends StatefulWidget {
     required this.onLater,
     required this.onSkip,
     this.behind = const [],
+    this.leaving,
+    this.onLeft,
+    this.onRelease,
   });
   final Api api;
   final QueueItem item;
@@ -176,6 +199,13 @@ class RatingSwipeCard extends StatefulWidget {
   final VoidCallback onPeeked;
   final VoidCallback onLater;
   final VoidCallback onSkip;
+
+  /// Önceki kartın çıkış hayaleti (null: yok); bitince [onLeft] seq ile çağrılır.
+  final RatingLeaving? leaving;
+  final ValueChanged<int>? onLeft;
+
+  /// Kaydırma bırakıldığında (oy yazılacaksa) bırakılan dx; hayalet buradan başlar.
+  final ValueChanged<double>? onRelease;
 
   @override
   State<RatingSwipeCard> createState() => RatingSwipeCardState();
@@ -188,6 +218,9 @@ class RatingSwipeCardState extends State<RatingSwipeCard>
   Animation<double>? _anim;
   bool _crossed = false;
   double _width = 300;
+
+  /// Kart bir çıkışın hemen ardından yaratıldıysa arka pozdan yükselir.
+  late final bool _rises = widget.leaving != null;
 
   double get _threshold => _width * 0.28;
 
@@ -250,6 +283,7 @@ class RatingSwipeCardState extends State<RatingSwipeCard>
     final fling = v.abs() > 900 && dx.abs() > 20 && v.sign == dx.sign;
     _crossed = false;
     if (widget.enabled && (dx.abs() >= _threshold || fling)) {
+      widget.onRelease?.call(dx);
       if (dx > 0) {
         widget.onLater();
       } else {
@@ -302,7 +336,7 @@ class RatingSwipeCardState extends State<RatingSwipeCard>
                               1.0,
                             ),
                             style: dx > 0 ? c.votes[4]! : c.skip,
-                            label: dx > 0 ? 'SONRA DİNLE' : 'DİNLEMEDİM · GEÇ',
+                            label: dx > 0 ? TiniStrings.listenLaterCaps : TiniStrings.skipActionCaps,
                           ),
                         ),
                       ),
@@ -344,12 +378,35 @@ class RatingSwipeCardState extends State<RatingSwipeCard>
                                       ),
                                     ),
                                   ),
-                                TiniCover(
-                                  seed: '${item.title}|${item.artistLine}',
-                                  url: item.image,
-                                  size: b.biggest.shortestSide,
-                                  radius: TiniTokens.rSheet,
-                                ),
+                                _rises
+                                    ? TweenAnimationBuilder<double>(
+                                        key: ValueKey('rise-${item.track}'),
+                                        tween: Tween(begin: 0, end: 1),
+                                        duration: TiniVote.rise,
+                                        curve: Curves.easeOutCubic,
+                                        builder: (_, t, child) => Opacity(
+                                          opacity: 0.6 + 0.4 * t,
+                                          child: Transform.rotate(
+                                            angle: -0.075 * (1 - t),
+                                            child: Transform.translate(
+                                              offset: Offset(0, 10 * (1 - t)),
+                                              child: child,
+                                            ),
+                                          ),
+                                        ),
+                                        child: TiniCover(
+                                          seed: '${item.title}|${item.artistLine}',
+                                          url: item.image,
+                                          size: b.biggest.shortestSide,
+                                          radius: TiniTokens.rSheet,
+                                        ),
+                                      )
+                                    : TiniCover(
+                                        seed: '${item.title}|${item.artistLine}',
+                                        url: item.image,
+                                        size: b.biggest.shortestSide,
+                                        radius: TiniTokens.rSheet,
+                                      ),
                                 Positioned(
                                   top: 6,
                                   right: 6,
@@ -361,6 +418,20 @@ class RatingSwipeCardState extends State<RatingSwipeCard>
                                     onChanged: (v) => item.liked = v,
                                   ),
                                 ),
+                                if (widget.leaving case final l?)
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: ExcludeSemantics(
+                                        child: _LeavingCover(
+                                          key: ValueKey('leaving-${l.seq}'),
+                                          leaving: l,
+                                          width: _width,
+                                          size: b.biggest.shortestSide,
+                                          onLeft: widget.onLeft,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -478,6 +549,103 @@ class RatingSwipeCardState extends State<RatingSwipeCard>
                 ),
               ),
             ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Oylanan kartın kapağı: oy rengiyle kısa flaş verip yönüne uçar. Yalnız görseldir.
+class _LeavingCover extends StatefulWidget {
+  const _LeavingCover({
+    super.key,
+    required this.leaving,
+    required this.width,
+    required this.size,
+    required this.onLeft,
+  });
+  final RatingLeaving leaving;
+  final double width;
+  final double size;
+  final ValueChanged<int>? onLeft;
+
+  @override
+  State<_LeavingCover> createState() => _LeavingCoverState();
+}
+
+class _LeavingCoverState extends State<_LeavingCover>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctl =
+      AnimationController(vsync: this, duration: TiniVote.exit);
+
+  @override
+  void initState() {
+    super.initState();
+    _ctl.addStatusListener((s) {
+      if (s == AnimationStatus.completed) {
+        widget.onLeft?.call(widget.leaving.seq);
+      }
+    });
+    _ctl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = TiniCosmicColors.of(context);
+    final l = widget.leaving;
+    final VoteStyle style;
+    final String label;
+    if (l.later) {
+      style = c.votes[4]!;
+      label = TiniStrings.listenLaterCaps;
+    } else if (l.vote == null) {
+      style = c.skip;
+      label = TiniStrings.skipActionCaps;
+    } else {
+      style = c.votes[l.vote!]!;
+      label = style.label;
+    }
+    final end = (l.toRight ? 1 : -1) * 1.3 * widget.width;
+    final flashIn = (TiniVote.flash.inMilliseconds / TiniVote.exit.inMilliseconds)
+        .clamp(0.0, 1.0);
+    return AnimatedBuilder(
+      animation: _ctl,
+      builder: (context, _) {
+        final t = _ctl.value;
+        final dx = l.startDx + (end - l.startDx) * Curves.easeIn.transform(t);
+        final strength = (t / flashIn).clamp(0.0, 1.0);
+        final fade = t < 0.6 ? 1.0 : (1 - (t - 0.6) / 0.4).clamp(0.0, 1.0);
+        return Transform(
+          alignment: Alignment.bottomCenter,
+          transform: Matrix4.identity()
+            ..translateByDouble(dx, 0, 0, 1)
+            ..rotateZ(dx / widget.width * 0.12),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              TiniCover(
+                seed: '${l.item.title}|${l.item.artistLine}',
+                url: l.item.image,
+                size: widget.size,
+                radius: TiniTokens.rSheet,
+              ),
+              Opacity(
+                opacity: fade,
+                child: _SwipeOverlay(
+                  right: l.toRight,
+                  strength: strength,
+                  style: style,
+                  label: label,
+                ),
+              ),
+            ],
           ),
         );
       },

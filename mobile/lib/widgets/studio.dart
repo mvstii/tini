@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -212,6 +213,32 @@ abstract final class Haptics {
 
   /// Eylem başarısız oldu.
   static void warn() => HapticFeedback.heavyImpact();
+
+  /// "Başarı" çift darbesinin aralığı (testte kısaltılabilir).
+  @visibleForTesting
+  static Duration successGap = const Duration(milliseconds: 90);
+  static Timer? _tail;
+
+  /// Oya göre kademeli haptik: 1-2 ağır, 3 hafif, 4 orta, 5-6 orta + kısa aralıkla hafif.
+  static void vote(int v) {
+    _tail?.cancel();
+    _tail = null;
+    switch (v) {
+      case 1:
+      case 2:
+        HapticFeedback.heavyImpact();
+      case 3:
+        HapticFeedback.lightImpact();
+      case 4:
+        HapticFeedback.mediumImpact();
+      default:
+        HapticFeedback.mediumImpact();
+        _tail = Timer(successGap, () {
+          _tail = null;
+          HapticFeedback.lightImpact();
+        });
+    }
+  }
 }
 
 /// Ortak hata / boş durum kartı: simge + metin, isteğe bağlı "Yeniden dene".

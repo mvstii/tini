@@ -31,6 +31,11 @@ abstract final class TiniVote {
 
   /// Efsane için gradyan, diğerleri için null.
   static Gradient? gradient(int vote) => vote == 6 ? efsaneGradient : null;
+
+  /// Oy anı hareket süreleri: kartın uçarak çıkışı, yeni kartın yükselmesi, oy rengi flaşı.
+  static const exit = Duration(milliseconds: 240);
+  static const rise = Duration(milliseconds: 220);
+  static const flash = Duration(milliseconds: 120);
 }
 
 /// Tasarım tokenları: yüzey rolleri, oy/slot/servis renkleri, tipografi, yarıçap ve boşluk.

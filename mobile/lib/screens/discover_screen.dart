@@ -504,7 +504,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     vote: v,
                     style: c.votes[v]!,
                     selected: _dailyVote == v,
-                    onTap: () => _voteDaily(d, v),
+                    onTap: () {
+                      Haptics.vote(v);
+                      _voteDaily(d, v);
+                    },
                   ),
                 ),
               ],

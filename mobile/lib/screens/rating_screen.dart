@@ -90,6 +90,11 @@ class _RatingScreenState extends State<RatingScreen> {
   bool get _stateAlive => widget.state != null || mounted;
   bool _peekPending = true;
   String? _error;
+  // Oy anı görseli: kuyruk/gönderimden bağımsız, yalnız çizim. Reduce-motion'da hiç kurulmaz.
+  RatingLeaving? _leaving;
+  int? _pulse;
+  double? _releaseDx;
+  int _seq = 0;
   int? _autoplayed; // otomatik çalma en son bu parça için tetiklendi
 
   QueueItem? get _current => _queue.current;
@@ -209,9 +214,9 @@ class _RatingScreenState extends State<RatingScreen> {
   void _answer(int? vote) {
     final item = _current;
     if (item == null || _busy || _state.forced != UiState.normal) return;
-    setState(() => _error = null);
-    _queue.pop();
     final prev = _state.votes[item.track];
+    _queue.pop();
+    _startLeaving(item, vote, later: false);
     unawaited(
       _sender.enqueue(() async {
         var saved = false;
@@ -232,6 +237,12 @@ class _RatingScreenState extends State<RatingScreen> {
           _history.add(_Step(item, vote, prevVote: prev));
         });
         if (!saved && mounted) {
+          if (_leaving?.item == item) {
+            setState(() {
+              _leaving = null;
+              _pulse = null;
+            });
+          }
           _queue.putBack(item); // kayıt başarısızsa kart geri gelir
         }
         final p = predicted;
@@ -249,12 +260,44 @@ class _RatingScreenState extends State<RatingScreen> {
     );
   }
 
+  /// Kuyruk `pop()`'tan sonra çağrılır; görsel hayaleti ve düğme vurgusunu kurar (reduce-motion'da
+  /// yalnız hata temizlenir). Oy gönderimini hiçbir şekilde beklemez/geciktirmez.
+  void _startLeaving(QueueItem item, int? vote, {required bool later}) {
+    final dx = _releaseDx ?? 0;
+    _releaseDx = null;
+    // Hayalet yeni kartın üstünde çizilir; sıradaki kart yoksa (son kart) kurulmaz, takılı kalmasın.
+    final animate = !MediaQuery.disableAnimationsOf(context) && _current != null;
+    setState(() {
+      _error = null;
+      _leaving = null;
+      _pulse = null;
+      if (animate) {
+        _leaving = RatingLeaving(
+          item: item,
+          vote: vote,
+          later: later,
+          startDx: dx,
+          seq: ++_seq,
+        );
+        _pulse = vote;
+      }
+    });
+  }
+
+  void _onLeft(int seq) {
+    if (!mounted || seq != _leaving?.seq) return;
+    setState(() {
+      _leaving = null;
+      _pulse = null;
+    });
+  }
+
   /// Sağa kaydırma: parça "Sonra dinle" listesine girer, kuyruktan çıkar.
   void _later() {
     final item = _current;
     if (item == null || _busy || _state.forced != UiState.normal) return;
-    setState(() => _error = null);
     _queue.pop();
+    _startLeaving(item, null, later: true);
     unawaited(
       _sender.enqueue(() async {
         var saved = false;
@@ -265,6 +308,12 @@ class _RatingScreenState extends State<RatingScreen> {
         });
         if (!mounted) return;
         if (!saved) {
+          if (_leaving?.item == item) {
+            setState(() {
+              _leaving = null;
+              _pulse = null;
+            });
+          }
           _queue.putBack(item);
           return;
         }
@@ -293,6 +342,12 @@ class _RatingScreenState extends State<RatingScreen> {
       unawaited(widget.api.removeLater(step.item.track).catchError((_) {}));
     }
     _queue.putBack(step.item);
+    if (_leaving != null || _pulse != null) {
+      setState(() {
+        _leaving = null;
+        _pulse = null;
+      });
+    }
     final prev = step.prevVote;
     final cur = step.vote;
     if (step.later || cur == null || prev == null || prev == cur) return;
@@ -426,6 +481,7 @@ class _RatingScreenState extends State<RatingScreen> {
                 child: VoteRow(
                   enabled: canVote,
                   showLabels: true,
+                  pulse: _pulse,
                   onVote: _answer,
                 ),
               ),
@@ -537,6 +593,9 @@ class _RatingScreenState extends State<RatingScreen> {
       onPeeked: () => _peekPending = false,
       onLater: _later,
       onSkip: () => _answer(null),
+      leaving: _leaving,
+      onLeft: _onLeft,
+      onRelease: (dx) => _releaseDx = dx,
     );
   }
 }
