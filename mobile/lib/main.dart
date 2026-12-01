@@ -96,7 +96,7 @@ class TiniApp extends StatefulWidget {
   State<TiniApp> createState() => _TiniAppState();
 }
 
-class _TiniAppState extends State<TiniApp> {
+class _TiniAppState extends State<TiniApp> with WidgetsBindingObserver {
   late bool _loggedIn = widget.api.loggedIn;
   late ThemeMode _themeMode = widget.themeMode;
   late bool _introSeen = widget.introSeen;
@@ -104,6 +104,8 @@ class _TiniAppState extends State<TiniApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.api.loggedIn) unawaited(widget.api.outbox.resume()); // açılışta bekleyen oylar
     // 401 tek merkezde: hangi ekranda olursa olsun oturum bitince giriş ekranına düşülür.
     widget.api.onUnauthorized = () {
       if (!mounted || !_loggedIn) return;
@@ -114,8 +116,16 @@ class _TiniAppState extends State<TiniApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.api.onUnauthorized = null;
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.api.loggedIn) {
+      unawaited(widget.api.outbox.resume());
+    }
   }
 
   void _setTheme(ThemeMode mode) {
@@ -169,7 +179,13 @@ class _TiniAppState extends State<TiniApp> {
               themeMode: _themeMode,
               onThemeChanged: _setTheme,
             )
-          : LoginScreen(api: widget.api, onDone: () => setState(() => _loggedIn = true)),
+          : LoginScreen(
+              api: widget.api,
+              onDone: () {
+                setState(() => _loggedIn = true);
+                unawaited(widget.api.outbox.resume()); // aynı hesapsa bekleyen oylar gider
+              },
+            ),
     );
   }
 }
