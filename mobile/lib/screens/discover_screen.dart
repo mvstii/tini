@@ -13,7 +13,7 @@ import '../widgets/artist_avatar.dart' show loadArtistPhotos;
 import '../widgets/preview_button.dart';
 import '../preview_player.dart' show PreviewMeta;
 import '../widgets/studio.dart';
-import 'list_screen.dart' show reasonText;
+import 'list_screen.dart' show ReasonSentence;
 
 Future<bool> _launchExternal(String url) =>
     launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -425,6 +425,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final artist = d.artists.isNotEmpty
         ? d.artists.join(', ')
         : (d.entry.title != null ? d.entry.name : null);
+    final stripShares = reasonStripShares(
+      d.entry.reasons.map((r) => r.share),
+      top: 2,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -470,15 +474,19 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       Icon(Icons.insights_rounded, size: 14, color: c.primary),
                       const SizedBox(width: 4),
                       Expanded(
-                        child: Text(
-                          reasonText(d.entry, top: 2),
+                        child: ReasonSentence(
+                          d.entry,
+                          top: 2,
                           maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall,
                         ),
                       ),
                     ],
                   ),
+                  if (stripShares.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    ReasonStrip(shares: stripShares),
+                  ],
                 ],
               ),
             ),
@@ -575,6 +583,8 @@ class _QuickVote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final light = Theme.of(context).brightness == Brightness.light;
+    final edge = light ? voteBorderColor(vote, Brightness.light) : style.border;
     return Semantics(
       button: true,
       label: '$vote · ${style.label}',
@@ -583,14 +593,14 @@ class _QuickVote extends StatelessWidget {
         child: Material(
           color: Colors.transparent,
           child: Ink(
-            height: 44,
+            height: kMinInteractiveDimension,
             decoration: BoxDecoration(
               color: selected
                   ? style.border.withValues(alpha: 0.35)
                   : style.fill,
               borderRadius: BorderRadius.circular(TiniTokens.rCard),
               border: Border.all(
-                color: style.border,
+                color: edge,
                 width: selected ? 2 : style.borderWidth,
               ),
             ),

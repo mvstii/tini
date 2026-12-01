@@ -24,12 +24,89 @@ String reasonText(ListEntry e, {int top = 3}) {
         (r) =>
             '${r.isAnchor ? '★ ' : ''}${r.seedName} %${(r.share * 100).round()}',
       );
-  return 'Sevdiğin sanatçılara benzediği için: ${parts.join(', ')}';
+  return '${TiniStrings.reasonLead}${parts.join(', ')}';
+}
+
+/// [reasonText]'in zengin biçimi: çapa için '★' yerine oy-6 rozeti, ad kalın + vurgu renginde.
+/// Okuyucuya '★' değil "6 verdin" okunur.
+class ReasonSentence extends StatelessWidget {
+  const ReasonSentence(
+    this.entry, {
+    super.key,
+    this.top = 3,
+    this.maxLines,
+    this.style,
+  });
+  final ListEntry entry;
+  final int top;
+  final int? maxLines;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = TiniCosmicColors.of(context);
+    final base = style ?? DefaultTextStyle.of(context).style;
+    if (entry.reasons.isEmpty) {
+      return Text(
+        TiniStrings.noAnchorReason,
+        maxLines: maxLines,
+        overflow: maxLines == null ? null : TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+    final sorted = [...entry.reasons]
+      ..sort((a, b) => b.share.compareTo(a.share));
+    final shown = sorted.take(top).toList();
+    // WidgetSpan çocuğunu Flutter zaten metin ölçeğiyle büyütür; burada ölçeksiz boyut verilir.
+    final badgeSize = (base.fontSize ?? 14) * 1.3;
+    final spokenParts = shown.map(
+      (r) =>
+          '${r.seedName}${r.isAnchor ? ' (${TiniStrings.gaveVote(6)})' : ''} %${(r.share * 100).round()}',
+    );
+    return Semantics(
+      label: '${TiniStrings.reasonLead}${spokenParts.join(', ')}',
+      excludeSemantics: true,
+      child: Text.rich(
+        TextSpan(
+          style: style,
+          children: [
+            const TextSpan(text: TiniStrings.reasonLead),
+            for (var i = 0; i < shown.length; i++) ...[
+              if (i > 0) const TextSpan(text: ', '),
+              if (shown[i].isAnchor) ...[
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: VoteBadge(vote: 6, size: badgeSize),
+                ),
+                const TextSpan(text: ' '),
+              ],
+              TextSpan(
+                text: shown[i].seedName,
+                style: shown[i].isAnchor
+                    ? TextStyle(fontWeight: FontWeight.w700, color: c.primary)
+                    : null,
+              ),
+              TextSpan(text: ' %${(shown[i].share * 100).round()}'),
+            ],
+          ],
+        ),
+        maxLines: maxLines,
+        overflow: maxLines == null ? TextOverflow.clip : TextOverflow.ellipsis,
+      ),
+    );
+  }
 }
 
 List<Reason> _topReasons(ListEntry e, [int n = 3]) => ([
   ...e.reasons,
 ]..sort((a, b) => b.share.compareTo(a.share))).take(n).toList();
+
+/// Şeritle aynı süzme/sıralama: NaN/sonsuz/<=0 pay elenir, büyükten küçüğe, ilk [n].
+List<Reason> _stripReasons(ListEntry e, [int n = 3]) =>
+    (e.reasons.where((r) => r.share.isFinite && r.share > 0).toList()
+          ..sort((a, b) => b.share.compareTo(a.share)))
+        .take(n)
+        .toList();
 
 Future<bool> _launchExternal(String url) =>
     launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -419,6 +496,9 @@ class _ListScreenState extends State<ListScreen> {
                                     top.first.seedName,
                                     (top.first.share * 100).round(),
                                   ),
+                            reasonShares: reasonStripShares(
+                              e.reasons.map((r) => r.share),
+                            ),
                             onTap: () => _showWhy(e),
                           );
                         },
@@ -655,7 +735,7 @@ class _WhySheetState extends State<_WhySheet> {
     final t = TiniTokens.of(context);
     final e = widget.entry;
     final s = widget.shown;
-    final top = _topReasons(e);
+    final top = _stripReasons(e);
     final total = top.fold<double>(0, (a, r) => a + r.share);
     final year = e.release != null && e.release!.released.length >= 4
         ? e.release!.released.substring(0, 4)
@@ -739,63 +819,89 @@ class _WhySheetState extends State<_WhySheet> {
                 TiniStrings.whySentence((total * 100).round(), top.length),
                 style: TiniTokens.body.copyWith(color: t.muted),
               ),
+              const SizedBox(height: 8),
+              ReasonStrip(shares: reasonStripShares(top.map((r) => r.share))),
               const SizedBox(height: 14),
-              for (final r in top)
+              for (final (i, r) in top.indexed)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: AnchorRow(
                     title: r.seedName,
                     vote: r.isAnchor ? 6 : null,
                     share: r.share,
+                    barColor: reasonStripColors(t)[i],
                   ),
                 ),
             ],
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    key: const ValueKey('object-similarity'),
-                    onPressed: _saving || _objected ? null : _object,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: TiniVote.c1,
-                      disabledForegroundColor: t.muted2,
-                      side: BorderSide(color: _objected ? t.line : TiniVote.c1),
-                      minimumSize: const Size.fromHeight(50),
-                      shape: const StadiumBorder(),
-                      textStyle: TiniTokens.bodyStrong.copyWith(
-                        fontWeight: FontWeight.w700,
+            LayoutBuilder(
+              builder: (context, box) {
+                const gap = 10.0;
+                final maxW = box.maxWidth;
+                // Dar ekran / büyük yazıda düğmeler alt alta; normalde yan yana.
+                final stacked =
+                    MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3 ||
+                    maxW < 280;
+                final theme = Theme.of(context);
+                final danger = theme.brightness == Brightness.dark
+                    ? TiniVote.c1
+                    : theme.colorScheme.error;
+                final buttons = [
+                    SizedBox(
+                      width: stacked ? maxW : null,
+                      child: OutlinedButton(
+                        key: const ValueKey('object-similarity'),
+                        onPressed: _saving || _objected ? null : _object,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: danger,
+                          disabledForegroundColor: t.muted2,
+                          side: BorderSide(color: _objected ? t.line : danger),
+                          minimumSize: const Size(0, 50),
+                          shape: const StadiumBorder(),
+                          textStyle: TiniTokens.bodyStrong.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: Text(
+                          _objected
+                              ? TiniStrings.objectionSaved
+                              : TiniStrings.objectSimilarity,
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ),
-                    child: Text(
-                      _objected
-                          ? TiniStrings.objectionSaved
-                          : TiniStrings.objectSimilarity,
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    key: const ValueKey('open-in-spotify'),
-                    onPressed: widget.onOpen,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: TiniTokens.onLightFill,
-                      minimumSize: const Size.fromHeight(50),
-                      shape: const StadiumBorder(),
-                      textStyle: TiniTokens.bodyStrong.copyWith(
-                        fontWeight: FontWeight.w700,
+                    SizedBox(
+                      width: stacked ? maxW : null,
+                      child: FilledButton(
+                        key: const ValueKey('open-in-spotify'),
+                        onPressed: widget.onOpen,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: t.text,
+                          foregroundColor: t.sheet,
+                          minimumSize: const Size(0, 50),
+                          shape: const StadiumBorder(),
+                          textStyle: TiniTokens.bodyStrong.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: const Text(
+                          TiniStrings.openInSpotify,
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ),
-                    child: const Text(
-                      TiniStrings.openInSpotify,
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-              ],
+                ];
+                if (stacked) {
+                  return Wrap(spacing: gap, runSpacing: gap, children: buttons);
+                }
+                return Row(
+                  children: [
+                    Expanded(child: buttons[0]),
+                    const SizedBox(width: gap),
+                    Expanded(child: buttons[1]),
+                  ],
+                );
+              },
             ),
           ],
         ),

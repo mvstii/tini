@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../strings.dart';
+import '../../theme/cosmic_colors.dart';
 import '../../theme/tini_tokens.dart';
 import '../../widgets/studio.dart';
 
@@ -13,14 +14,22 @@ Color onVoteColor(int vote) {
   return TiniVote.color(vote).computeLuminance() > 0.4 ? TiniTokens.onLightFill : Colors.white;
 }
 
-/// 50 pt'lik yuvarlak oy düğmesi. Efsane (6) her durumda gradyandır.
+/// Oy düğmesi kenar rengi. Koyu temada oy rengi; açık temada kenarın zemine karşı
+/// >=3:1 olması için koyu ton (1-5: kozmik palet `fg`, 6: Efsane başlangıç rengi).
+Color voteBorderColor(int v, Brightness b) {
+  if (b == Brightness.dark || v == 6) return TiniVote.color(v);
+  return TiniCosmicColors.light.votes[v]!.fg;
+}
+
+/// Dokunma hedefi en az 48 pt'lik yuvarlak oy düğmesi. Efsane (6) her durumda gradyandır.
+/// Seçili oy, renge ek olarak köşedeki onay simgesiyle de belirtilir.
 class VoteButton extends StatelessWidget {
   const VoteButton({
     super.key,
     required this.value,
     this.state = VoteButtonState.normal,
     this.onTap,
-    this.size = 46,
+    this.size = kMinInteractiveDimension,
   });
   final int value;
   final VoteButtonState state;
@@ -37,6 +46,9 @@ class VoteButton extends StatelessWidget {
     // Efsane her durumda gradyan; diğerleri seçilince dolu, değilken yumuşak dolgu + kenar.
     final filled = selected || value == 6;
     final label = TiniStrings.voteLabels[value - 1];
+    final motion = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
     return Semantics(
       button: true,
       selected: selected,
@@ -47,10 +59,10 @@ class VoteButton extends StatelessWidget {
         opacity: passive ? 0.45 : 1,
         child: AnimatedScale(
           scale: selected ? 1.12 : 1,
-          duration: const Duration(milliseconds: 220),
+          duration: motion,
           curve: Curves.easeOutBack,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
+            duration: motion,
             width: size,
             height: size,
             decoration: BoxDecoration(
@@ -60,7 +72,7 @@ class VoteButton extends StatelessWidget {
                   ? null
                   : (selected ? color : Color.alphaBlend(color.withValues(alpha: 0.16), t.surface1)),
               border: Border.all(
-                color: grad != null && !selected ? TiniVote.efsaneStart : color,
+                color: voteBorderColor(value, Theme.of(context).brightness),
                 width: 1.5,
               ),
               boxShadow: [
@@ -68,22 +80,51 @@ class VoteButton extends StatelessWidget {
                   BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 12, spreadRadius: 5),
               ],
             ),
-            child: Material(
-              type: MaterialType.transparency,
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: onTap,
-                child: Center(
-                  child: Text(
-                    '$value',
-                    style: TiniTokens.cardTitle.copyWith(
-                      color: filled ? onVoteColor(value) : t.text,
-                      letterSpacing: 0,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: onTap,
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '$value',
+                            style: TiniTokens.cardTitle.copyWith(
+                              color: filled ? onVoteColor(value) : t.text,
+                              letterSpacing: 0,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                if (selected)
+                  Positioned(
+                    right: -size * 0.08,
+                    top: -size * 0.08,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        key: const ValueKey('vote-selected-check'),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: t.surface1,
+                        ),
+                        child: Icon(
+                          Icons.check_circle_rounded,
+                          size: size * 0.38,
+                          color: t.text,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

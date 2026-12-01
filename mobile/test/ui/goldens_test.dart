@@ -11,22 +11,22 @@ import 'package:tini/theme/cosmic_colors.dart';
 import 'package:tini/theme/tini_tokens.dart';
 import 'package:tini/ui/components/components.dart';
 
-Widget _frame(Widget child, {double w = 390}) => MaterialApp(
+Widget _frame(Widget child, {double w = 390, bool light = false}) => MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        brightness: Brightness.dark,
+        brightness: light ? Brightness.light : Brightness.dark,
         useMaterial3: true,
         fontFamily: 'Inter',
-        extensions: [TiniCosmicColors.dark, TiniTokens.dark],
+        extensions: light ? [TiniCosmicColors.light, TiniTokens.light] : [TiniCosmicColors.dark, TiniTokens.dark],
       ),
       home: Scaffold(
-        backgroundColor: TiniTokens.dark.bg,
+        backgroundColor: light ? TiniTokens.light.bg : TiniTokens.dark.bg,
         body: Align(
           alignment: Alignment.topLeft,
           child: RepaintBoundary(
             child: Container(
               width: w,
-              color: TiniTokens.dark.bg,
+              color: light ? TiniTokens.light.bg : TiniTokens.dark.bg,
               padding: const EdgeInsets.all(16),
               child: child,
             ),
@@ -49,11 +49,11 @@ void main() {
     await icons.load();
   });
 
-  Future<void> shot(WidgetTester tester, Widget w, String name, {Size size = const Size(420, 400)}) async {
+  Future<void> shot(WidgetTester tester, Widget w, String name, {Size size = const Size(420, 400), bool light = false}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(_frame(w, w: size.width));
+    await tester.pumpWidget(_frame(w, w: size.width, light: light));
     await tester.pump(const Duration(milliseconds: 400));
     await expectLater(find.byType(RepaintBoundary).first, matchesGoldenFile('goldens/$name.png'));
   }
@@ -76,6 +76,27 @@ void main() {
       ),
       'vote_button',
       size: const Size(420, 290),
+    );
+  }, skip: skip != null);
+
+  testWidgets('VoteButton 6 oy × 3 durum açık tema', (tester) async {
+    await shot(
+      tester,
+      Column(
+        children: [
+          for (final st in VoteButtonState.values)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [for (var v = 1; v <= 6; v++) VoteButton(value: v, state: st)],
+              ),
+            ),
+        ],
+      ),
+      'vote_button_light',
+      size: const Size(420, 290),
+      light: true,
     );
   }, skip: skip != null);
 
