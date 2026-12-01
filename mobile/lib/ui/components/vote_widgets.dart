@@ -30,11 +30,15 @@ class VoteButton extends StatelessWidget {
     this.state = VoteButtonState.normal,
     this.onTap,
     this.size = kMinInteractiveDimension,
+    this.pulse = false,
   });
   final int value;
   final VoteButtonState state;
   final VoidCallback? onTap;
   final double size;
+
+  /// Oy anı vurgusu: seçili görünümü olmadan kısa büyüme + hale.
+  final bool pulse;
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +62,7 @@ class VoteButton extends StatelessWidget {
       child: Opacity(
         opacity: passive ? 0.45 : 1,
         child: AnimatedScale(
-          scale: selected ? 1.12 : 1,
+          scale: selected || pulse ? 1.12 : 1,
           duration: motion,
           curve: Curves.easeOutBack,
           child: AnimatedContainer(
@@ -76,7 +80,7 @@ class VoteButton extends StatelessWidget {
                 width: 1.5,
               ),
               boxShadow: [
-                if (selected)
+                if (selected || pulse)
                   BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 12, spreadRadius: 5),
               ],
             ),
@@ -135,10 +139,13 @@ class VoteButton extends StatelessWidget {
 
 /// Altı oy düğmesi yan yana; dokunuşta hafif titreşim verir. Seçili oy varsa diğerleri pasifleşir.
 class VoteRow extends StatelessWidget {
-  const VoteRow({super.key, this.selected, required this.onVote, this.enabled = true, this.showLabels = false});
+  const VoteRow({super.key, this.selected, required this.onVote, this.enabled = true, this.showLabels = false, this.pulse});
   final int? selected;
   final ValueChanged<int> onVote;
   final bool enabled;
+
+  /// Az önce oylanan düğme kısa vurgu alır (seçili sayılmaz).
+  final int? pulse;
 
   /// Her düğmenin altına oy adını (Berbat … Efsane) yazar.
   final bool showLabels;
@@ -159,12 +166,13 @@ class VoteRow extends StatelessWidget {
                 VoteButton(
                   key: ValueKey('vote-$v'),
                   value: v,
+                  pulse: pulse == v,
                   state: selected == null
                       ? VoteButtonState.normal
                       : (selected == v ? VoteButtonState.selected : VoteButtonState.passive),
                   onTap: enabled
                       ? () {
-                          Haptics.select();
+                          Haptics.vote(v);
                           onVote(v);
                         }
                       : null,

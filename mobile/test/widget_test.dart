@@ -17,6 +17,7 @@ import 'package:tini/screens/fresh_screen.dart';
 import 'package:tini/screens/home_screen.dart';
 import 'package:tini/screens/list_screen.dart';
 import 'package:tini/screens/rating_screen.dart';
+import 'package:tini/strings.dart';
 import 'package:tini/screens/shell.dart';
 import 'package:tini/theme/tini_tokens.dart';
 import 'package:tini/ui/components/components.dart';
@@ -796,6 +797,207 @@ void main() {
         haptics.where((h) => h == 'HapticFeedbackType.lightImpact'),
         hasLength(1),
       );
+    });
+
+    // Oy anı geri bildirimi (Paket B): oya göre haptik + çıkış hayaleti, gönderimi geciktirmez.
+    List<Object?> captureHaptics(WidgetTester tester) {
+      final haptics = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'HapticFeedback.vibrate') haptics.add(call.arguments);
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      return haptics;
+    }
+
+    final ghost = find.byWidgetPredicate(
+      (w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('leaving-'),
+    );
+
+    testWidgets('haptic follows the vote: heavy, light, medium, success double tap', (
+      tester,
+    ) async {
+      final haptics = captureHaptics(tester);
+      final f = fake(
+        items: [
+          for (var i = 1; i <= 6; i++)
+            {
+              'track': i,
+              'title': 'T$i',
+              'artists': ['A$i'],
+            },
+        ],
+      );
+      await open(tester, f.api);
+      Future<void> vote(int v) async {
+        haptics.clear();
+        await tester.tap(find.byKey(ValueKey('vote-$v')));
+        await tester.pump();
+      }
+
+      await vote(1);
+      expect(haptics, ['HapticFeedbackType.heavyImpact']);
+      await vote(2);
+      expect(haptics, ['HapticFeedbackType.heavyImpact']);
+      await vote(3);
+      expect(haptics, ['HapticFeedbackType.lightImpact']);
+      await vote(4);
+      expect(haptics, ['HapticFeedbackType.mediumImpact']);
+      await vote(5);
+      expect(haptics, ['HapticFeedbackType.mediumImpact']);
+      await tester.pump(Haptics.successGap);
+      expect(haptics, [
+        'HapticFeedbackType.mediumImpact',
+        'HapticFeedbackType.lightImpact',
+      ]);
+      await vote(6);
+      expect(haptics, ['HapticFeedbackType.mediumImpact']);
+      await tester.pump(Haptics.successGap);
+      expect(haptics.last, 'HapticFeedbackType.lightImpact');
+      expect(haptics.contains('HapticFeedbackType.selectionClick'), isFalse);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('rapid success votes cancel the pending tail (no stacked taps)', (
+      tester,
+    ) async {
+      final haptics = captureHaptics(tester);
+      final f = fake();
+      await open(tester, f.api);
+      await tester.tap(find.byKey(const ValueKey('vote-5')));
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.tap(find.byKey(const ValueKey('vote-5')));
+      await tester.pump(Haptics.successGap * 2);
+      // İki orta darbe, ama yalnız son oyun kuyruk darbesi: 1 hafif.
+      expect(haptics.where((h) => h == 'HapticFeedbackType.mediumImpact'), hasLength(2));
+      expect(haptics.where((h) => h == 'HapticFeedbackType.lightImpact'), hasLength(1));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('vote shows exactly one leaving cover, sends at once, then clears', (
+      tester,
+    ) async {
+      final f = fake();
+      await open(tester, f.api);
+      await tester.tap(find.byKey(const ValueKey('vote-2')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(ghost, findsOneWidget);
+      expect(f.votes, hasLength(1)); // animasyon gönderimi geciktirmedi
+      expect(find.text('Beta'), findsOneWidget); // yeni kart anında
+      await tester.pumpAndSettle();
+      expect(ghost, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('rapid taps keep a single ghost and never double-vote', (tester) async {
+      final f = fake();
+      await open(tester, f.api);
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byKey(const ValueKey('vote-4')));
+        await tester.pump(const Duration(milliseconds: 30));
+        expect(ghost.evaluate().length, lessThanOrEqualTo(1));
+      }
+      await tester.pumpAndSettle();
+      expect(f.votes.map((v) => v['track']), [1, 2, 3]);
+      expect(ghost, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('reduce-motion: no ghost, haptic still fires', (tester) async {
+      final haptics = captureHaptics(tester);
+      final f = fake();
+      await f.api.restore();
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (c, child) => MediaQuery(
+            data: MediaQuery.of(c).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: RatingScreen(api: f.api),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('vote-1')));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(ghost, findsNothing);
+      expect(haptics, ['HapticFeedbackType.heavyImpact']);
+      expect(find.text('Beta'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(f.votes, hasLength(1));
+    });
+
+    testWidgets('undo mid-animation clears the ghost without errors', (tester) async {
+      final f = fake();
+      await open(tester, f.api);
+      await tester.tap(find.byKey(const ValueKey('vote-3')));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(ghost, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 20)); // yazım bitsin
+      await tester.tap(find.byTooltip(TiniStrings.undo));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(ghost, findsNothing);
+      expect(find.text('Alpha'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('disposing during the exit animation throws nothing', (tester) async {
+      final f = fake();
+      await open(tester, f.api);
+      await tester.tap(find.byKey(const ValueKey('vote-5')));
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('last card voted shows the message card, no ghost', (tester) async {
+      final f = fake(
+        items: [
+          {
+            'track': 1,
+            'title': 'Only',
+            'artists': ['A'],
+          },
+        ],
+      );
+      await open(tester, f.api);
+      await tester.tap(find.byKey(const ValueKey('vote-4')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(ghost, findsNothing);
+      expect(find.text('Only'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('swipe labels keep Turkish capitals (İ, not I)', (tester) async {
+      final f = fake();
+      await open(tester, f.api);
+      await tester.drag(find.text('Alpha'), const Offset(-300, 0));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text(TiniStrings.skipActionCaps), findsWidgets);
+      expect(find.text('DINLEMEDIM, GEÇ'), findsNothing);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('swipe skip leaves a ghost from the release offset', (tester) async {
+      final f = fake();
+      await open(tester, f.api);
+      await tester.drag(find.text('Alpha'), const Offset(-300, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(ghost, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(ghost, findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -1623,8 +1825,26 @@ void main() {
         ),
         findsOneWidget,
       );
+      final haptics = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'HapticFeedback.vibrate') haptics.add(call.arguments);
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
       await tester.tap(find.byKey(const ValueKey('daily-vote-5')));
       await tester.pumpAndSettle();
+      expect(haptics, [
+        'HapticFeedbackType.mediumImpact',
+        'HapticFeedbackType.lightImpact',
+      ]);
       expect(castVotes, [
         {'track': 11, 'vote': 5},
       ]);

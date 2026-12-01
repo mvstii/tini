@@ -177,6 +177,9 @@ abstract final class TiniStrings {
   static const undo = 'Geri al';
   static const laterAdded = 'Sonra dinle listesine eklendi';
   static const skipAction = 'Dinlemedim, geç';
+  // Dart toUpperCase() Türkçe i/İ'yi bilmez; büyük harfli etiketler elle yazılır.
+  static const listenLaterCaps = 'SONRA DİNLE';
+  static const skipActionCaps = 'DİNLEMEDİM · GEÇ';
   static const connectionError = 'Bağlantı hatası';
   static const queueScanning = 'Kuyruk bitti, yeni şarkılar taranıyor';
   static const backToNormal = 'Normale dön';
