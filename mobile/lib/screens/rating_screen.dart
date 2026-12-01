@@ -8,7 +8,7 @@ import '../app_state.dart';
 import '../preview_player.dart';
 import '../queue_controller.dart';
 import '../strings.dart';
-import '../vote_sender.dart';
+import '../vote_outbox.dart';
 import '../theme/cosmic_colors.dart';
 import '../theme/tini_tokens.dart';
 import '../widgets/info_sheet.dart';
@@ -78,9 +78,10 @@ class _RatingScreenState extends State<RatingScreen> {
   late final QueueController _queue = QueueController(
     ApiQueueBackend(widget.api),
     onUnauthorized: _logout,
+    isPending: widget.api.outbox.hasPending,
   );
-  // Oy/“sonra dinle” yazımları arka planda, sırayla gider; ekran yanıtı beklemez.
-  final VoteSender _sender = VoteSender();
+  // Oy/“sonra dinle” yazımları kalıcı giden kutusundan, sırayla gider; ekran yanıtı beklemez.
+  VoteOutbox get _outbox => widget.api.outbox;
   final List<_Step> _history = [];
   bool _loading = true; // oturum durumu (_state.load) yükleniyor
   // Yalnız geri alma yazımı ve profil kurma sırasında oy girişini kilitler.
@@ -104,7 +105,7 @@ class _RatingScreenState extends State<RatingScreen> {
     super.initState();
     _state.addListener(_onState);
     _queue.addListener(_onState);
-    _sender.addListener(
+    _outbox.addListener(
       _onState,
     ); // bekleyen yazım değişince geri al düğmesi güncellenir
     PreviewController.autoplay.addListener(_onState);
@@ -163,8 +164,7 @@ class _RatingScreenState extends State<RatingScreen> {
   void dispose() {
     _state.removeListener(_onState);
     _queue.removeListener(_onState);
-    _sender.removeListener(_onState);
-    _sender.dispose();
+    _outbox.removeListener(_onState);
     _queue.dispose();
     PreviewController.autoplay.removeListener(_onState);
     if (widget.state == null) _state.dispose();
@@ -204,49 +204,39 @@ class _RatingScreenState extends State<RatingScreen> {
     });
     await _guard(() => _state.load());
     if (mounted) setState(() => _loading = false);
+    await _outbox.ready; // diskteki bekleyen oylar, gelen kartlardan elenebilsin
+    if (!mounted) return;
     // Kuyruk durumu denetleyiciden çizilir; başlatma ekranı bekletmez.
     unawaited(_queue.start());
   }
 
-  /// Kart hemen çıkar; oy yazımı [_sender] kuyruğunda sırayla arka planda gider. Sunucu
-  /// yavaşken (soğuk açılış) kullanıcı sonraki kartı oylamaya devam eder. Yazım başarısız
-  /// olursa kart kuyruğa geri gelir.
+  /// Kart hemen çıkar; oy önce cihazdaki giden kutusuna yazılır, sunucuya sırayla gider.
+  /// Geçici hatada (çevrimdışı, uyuyan sunucu) kart GERİ GELMEZ: oy kutuda bekler. Yalnız
+  /// kalıcı hatada (sunucu oyu reddetti) kart kuyruğa geri döner.
   void _answer(int? vote) {
     final item = _current;
     if (item == null || _busy || _state.forced != UiState.normal) return;
+    if (_outbox.isFull) return _outboxFull();
     final prev = _state.votes[item.track];
     _queue.pop();
     _startLeaving(item, vote, later: false);
-    unawaited(
-      _sender.enqueue(() async {
-        var saved = false;
-        int? predicted;
-        await _guard(() async {
+    _outbox.add(
+      vote != null ? OutboxKind.vote : OutboxKind.unheard,
+      item.track,
+      vote: vote,
+      source: item.sourceLabel,
+      onDone: (outcome, {predicted}) {
+        if (outcome == OutboxOutcome.dropped) return _rejected(item);
+        if (_stateAlive) {
           if (vote != null) {
-            predicted = await widget.api.castVote(
-              item.track,
-              vote,
-              source: item.sourceLabel,
-            );
-            if (_stateAlive) _state.recordVote(item, vote);
+            _state.recordVote(item, vote);
           } else {
-            await widget.api.markUnheard(item.track, source: item.sourceLabel);
-            if (_stateAlive) _state.recordUnheard();
+            _state.recordUnheard();
           }
-          saved = true;
-          _history.add(_Step(item, vote, prevVote: prev));
-        });
-        if (!saved && mounted) {
-          if (_leaving?.item == item) {
-            setState(() {
-              _leaving = null;
-              _pulse = null;
-            });
-          }
-          _queue.putBack(item); // kayıt başarısızsa kart geri gelir
         }
+        _history.add(_Step(item, vote, prevVote: prev));
         final p = predicted;
-        if (saved && vote != null && p != null && mounted) {
+        if (vote != null && p != null && mounted) {
           ScaffoldMessenger.of(context)
             ..clearSnackBars()
             ..showSnackBar(
@@ -256,8 +246,27 @@ class _RatingScreenState extends State<RatingScreen> {
               ),
             );
         }
-      }),
+      },
     );
+  }
+
+  void _outboxFull() {
+    Haptics.warn();
+    setState(() => _error = TiniStrings.outboxFull);
+  }
+
+  /// Sunucu işi kalıcı olarak reddetti: kart geri gelir, kullanıcıya bildirilir.
+  void _rejected(QueueItem item) {
+    Haptics.warn();
+    if (!mounted) return;
+    setState(() {
+      if (_leaving?.item == item) {
+        _leaving = null;
+        _pulse = null;
+      }
+      _error = TiniStrings.voteDropped;
+    });
+    _queue.putBack(item);
   }
 
   /// Kuyruk `pop()`'tan sonra çağrılır; görsel hayaleti ve düğme vurgusunu kurar (reduce-motion'da
@@ -296,27 +305,16 @@ class _RatingScreenState extends State<RatingScreen> {
   void _later() {
     final item = _current;
     if (item == null || _busy || _state.forced != UiState.normal) return;
+    if (_outbox.isFull) return _outboxFull();
     _queue.pop();
     _startLeaving(item, null, later: true);
-    unawaited(
-      _sender.enqueue(() async {
-        var saved = false;
-        await _guard(() async {
-          await widget.api.addLater(item.track);
-          saved = true;
-          _history.add(_Step(item, null, later: true));
-        });
+    _outbox.add(
+      OutboxKind.later,
+      item.track,
+      onDone: (outcome, {predicted}) {
+        if (outcome == OutboxOutcome.dropped) return _rejected(item);
+        _history.add(_Step(item, null, later: true));
         if (!mounted) return;
-        if (!saved) {
-          if (_leaving?.item == item) {
-            setState(() {
-              _leaving = null;
-              _pulse = null;
-            });
-          }
-          _queue.putBack(item);
-          return;
-        }
         Haptics.success();
         ScaffoldMessenger.of(context)
           ..clearSnackBars()
@@ -326,7 +324,7 @@ class _RatingScreenState extends State<RatingScreen> {
               duration: Duration(seconds: 2),
             ),
           );
-      }),
+      },
     );
   }
 
@@ -335,7 +333,7 @@ class _RatingScreenState extends State<RatingScreen> {
   /// kullanıcı yeniden oylayana kadar kalır (oyu temizleme olayı yok).
   Future<void> _undo() async {
     // Bekleyen yazım varken geri alma kapalı: sıra ve geçmiş tutarlı kalır.
-    if (_history.isEmpty || _busy || _sender.busy) return;
+    if (_history.isEmpty || _busy || _outbox.busy) return;
     Haptics.select();
     final step = _history.removeLast();
     if (step.later) {
@@ -354,19 +352,30 @@ class _RatingScreenState extends State<RatingScreen> {
     setState(
       () => _busy = true,
     ); // geri yazma bitmeden yeni oy gitmesin (sıra bozulmasın)
-    await _guard(() async {
-      await widget.api.castVote(step.item.track, prev);
-      _state.recordChange(
-        HistoryItem(
-          step.item.track,
-          cur,
-          step.item.title,
-          step.item.artists,
-          step.item.image,
-        ),
-        prev,
-      );
-    });
+    // Önceki oy giden kutusuna `revert` olarak girer; boşalmayı (ya da geçici hatada durmayı) bekler.
+    final queued = _outbox.add(
+      OutboxKind.revert,
+      step.item.track,
+      vote: prev,
+      onDone: (outcome, {predicted}) {
+        if (outcome != OutboxOutcome.sent || !_stateAlive) return;
+        _state.recordChange(
+          HistoryItem(
+            step.item.track,
+            cur,
+            step.item.title,
+            step.item.artists,
+            step.item.image,
+          ),
+          prev,
+        );
+      },
+    );
+    if (!queued) {
+      _outboxFull();
+    } else {
+      await _outbox.drainOrHalt();
+    }
     if (mounted) setState(() => _busy = false);
   }
 
@@ -386,7 +395,11 @@ class _RatingScreenState extends State<RatingScreen> {
       _busy = true;
       _error = null;
     });
-    await _sender.drain(); // profil, bekleyen oyları da içersin
+    // Profil, bekleyen oyları da içersin; çevrimdışıyken sonsuz beklenmez.
+    await _outbox.drainOrHalt();
+    if (_outbox.pending > 0 && mounted) {
+      setState(() => _error = TiniStrings.profileWithPending(_outbox.pending));
+    }
     await _guard(() async {
       await widget.api.rebuildProfile();
       if (!mounted) return;
@@ -428,7 +441,7 @@ class _RatingScreenState extends State<RatingScreen> {
             children: [
               RatingTopBar(
                 state: _state,
-                canUndo: _history.isNotEmpty && !_busy && !_sender.busy,
+                canUndo: _history.isNotEmpty && !_busy && !_outbox.busy,
                 onUndo: _undo,
                 autoplay: PreviewController.autoplay.value,
                 onAutoplay: _toggleAutoplay,

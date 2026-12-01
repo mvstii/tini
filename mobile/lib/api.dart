@@ -8,6 +8,8 @@ import 'package:flutter/material.dart' show ThemeMode, ValueNotifier;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import 'vote_outbox.dart';
+
 /// Emülatörde 10.0.2.2 ana makineyi gösterir. Kapalı test APK'sı tünel adresiyle derlenir:
 /// `--dart-define=API_BASE=https://<alan-adı>` (docs/DAGITIM.md).
 /// Yayın (release) derlemesinde `--dart-define` unutulursa canlı sunucuya düşer; geliştirmede emülatör.
@@ -274,6 +276,12 @@ class Api {
   final FlutterSecureStorage _storage;
   String? _session;
 
+  /// Kalıcı oy giden kutusu: tek örnek, sahibi Api (ekranlar paylaşır).
+  late final VoteOutbox outbox = VoteOutbox(
+    store: _SecureOutboxStore(_storage),
+    backend: _ApiOutboxBackend(this),
+  );
+
   /// Oturum sunucuca reddedilince (401) yerel oturum silindikten sonra çağrılır; tek merkez.
   void Function()? onUnauthorized;
 
@@ -347,6 +355,8 @@ class Api {
     final body = await _send('POST', '/auth/$path', {'email': email, 'password': password});
     _session = body['token'] as String;
     await _storage.write(key: _key, value: _session);
+    // Farklı hesapla girişte önceki hesabın bekleyen oyları atılır.
+    await outbox.setOwner(email.trim().toLowerCase());
   }
 
   Future<void> logout() async {
@@ -357,6 +367,7 @@ class Api {
     }
     _session = null;
     await _storage.delete(key: _key);
+    await outbox.clear(); // kişisel veri
   }
 
   /// Hesabı ve tüm kişisel veriyi siler (parola onayıyla). Yanlış parola 403 döner;
@@ -365,6 +376,7 @@ class Api {
     await _send('DELETE', '/me', {'password': password});
     _session = null;
     await _storage.delete(key: _key);
+    await outbox.clear();
   }
 
   Future<List<Connection>> connections() async {
@@ -495,6 +507,15 @@ class Api {
   /// Sola kaydırma: Unheard olayı yazar (silinmez; 3 sunumda oy gelmezse zayıf negatif olur).
   Future<void> markUnheard(int track, {String? source}) =>
       _send('POST', '/votes/unheard', {'track': track, 'source': ?source});
+
+  /// Kullanıcının parçadaki güncel oyu (yoksa null); giden kutusu mutabakatı için.
+  Future<int?> currentVote(int track) async {
+    final body = await _send('GET', '/votes/current');
+    for (final v in (body['votes'] as List?) ?? const []) {
+      if (v is Map && v['track'] == track) return v['vote'] as int?;
+    }
+    return null;
+  }
 
   Future<int> voteTotal() async {
     final body = await _send('GET', '/votes/history?limit=1');
@@ -803,6 +824,32 @@ class Api {
     }
     throw ApiException(res.statusCode, message);
   }
+}
+
+class _SecureOutboxStore implements OutboxStore {
+  _SecureOutboxStore(this._s);
+  final FlutterSecureStorage _s;
+  @override
+  Future<String?> read(String key) => _s.read(key: key);
+  @override
+  Future<void> write(String key, String value) => _s.write(key: key, value: value);
+  @override
+  Future<void> delete(String key) => _s.delete(key: key);
+}
+
+class _ApiOutboxBackend implements OutboxBackend {
+  _ApiOutboxBackend(this._api);
+  final Api _api;
+  @override
+  Future<int?> castVote(int track, int vote, {String? source}) =>
+      _api.castVote(track, vote, source: source);
+  @override
+  Future<void> markUnheard(int track, {String? source}) =>
+      _api.markUnheard(track, source: source);
+  @override
+  Future<void> addLater(int track) => _api.addLater(track);
+  @override
+  Future<int?> currentVote(int track) => _api.currentVote(track);
 }
 
 /// `GET /me/photo` sonucu: 200 (bayt + ETag), 304 (değişmedi) ya da 404 (sunucuda yok).

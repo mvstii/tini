@@ -73,6 +73,10 @@ abstract final class TiniStrings {
   static const listEmpty = 'Öneri çıkmadı.';
   static const noProfile = 'Önce oylayıp profilini kur.';
   static const unreachable = 'Sunucuya ulaşılamadı';
+  static const outboxFull = 'Bekleyen oy çok fazla; bağlantı gelince yeniden dene';
+  static const voteDropped = 'Bir oy kaydedilemedi';
+  static String profileWithPending(int n) =>
+      '$n oy henüz gönderilmedi; bağlantı gelince profile eklenecek';
   static const retry = 'Yeniden dene';
   static const reasonLead = 'Sevdiğin sanatçılara benzediği için: ';
   static const noAnchorReason = 'Bu öneri için çapa gerekçesi hesaplanamadı';

@@ -75,6 +75,7 @@ class QueueController extends ChangeNotifier {
     DateTime Function()? now,
     Future<void> Function(Duration)? delay,
     this.onUnauthorized,
+    this.isPending,
     Duration slowPoll = slowPollEvery,
   })  : _slowEvery = slowPoll,
         _seed = seed ?? DateTime.now().millisecondsSinceEpoch % 100000,
@@ -89,6 +90,9 @@ class QueueController extends ChangeNotifier {
   final DateTime Function() _now;
   final Future<void> Function(Duration)? _delay; // testte sahtelenir; yoksa iptal edilebilir Timer
   final void Function()? onUnauthorized;
+
+  /// Giden kutusunda bekleyen parça mı? Öyleyse gelen kartlardan elenir (yeniden oylanmasın).
+  final bool Function(int track)? isPending;
   final Duration _slowEvery;
   Timer? _slowTimer;
   int _slowPolls = 0;
@@ -315,7 +319,8 @@ class QueueController extends ChangeNotifier {
     final seen = {..._cards.map((c) => c.track)};
     var added = 0;
     for (final item in q.items) {
-      if (_handled.contains(item.track) || !seen.add(item.track)) continue;
+      if (_handled.contains(item.track) || (isPending?.call(item.track) ?? false)) continue;
+      if (!seen.add(item.track)) continue;
       _cards.add(item);
       added++;
     }
