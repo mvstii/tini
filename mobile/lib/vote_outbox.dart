@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import 'api.dart' show ApiException, ApiFailure;
@@ -106,6 +107,11 @@ class VoteOutbox extends ChangeNotifier {
   static const storeKey = 'vote_outbox';
   static const ownerKey = 'vote_outbox_owner';
 
+  /// Sahip kaydı: küçük harfli e-postanın SHA-256 hex özeti (düz e-posta saklanmaz).
+  @visibleForTesting
+  static String ownerDigest(String email) =>
+      sha256.convert(utf8.encode(email.toLowerCase())).toString();
+
   final OutboxStore _store;
   final OutboxBackend _backend;
   final DateTime Function() _now;
@@ -191,10 +197,18 @@ class VoteOutbox extends ChangeNotifier {
         try {
           cur = await _store.read(ownerKey);
         } catch (_) {}
-        if (cur == email) return;
+        final digest = ownerDigest(email);
+        if (cur == digest) return;
+        if (cur != null && cur == email.toLowerCase()) {
+          // Eski sürümden düz metin sahip: kutuyu atmadan özete yükselt.
+          try {
+            await _store.write(ownerKey, digest);
+          } catch (_) {}
+          return;
+        }
         if (cur != null || _ops.isNotEmpty) _dropAll();
         try {
-          await _store.write(ownerKey, email);
+          await _store.write(ownerKey, digest);
         } catch (_) {}
         await _writeOps();
       });

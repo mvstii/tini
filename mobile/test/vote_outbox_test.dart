@@ -173,7 +173,7 @@ void main() {
     o.add(OutboxKind.vote, 1, vote: 4);
     o.add(OutboxKind.vote, 2, vote: 4);
     await settle();
-    expect(s.m[VoteOutbox.ownerKey], 'a@x.com');
+    expect(s.m[VoteOutbox.ownerKey], VoteOutbox.ownerDigest('a@x.com'));
     expect(slow.calls, 1); // ilk oy uçuşta
     await o.clear();
     gate.complete();
@@ -201,7 +201,53 @@ void main() {
     await other.setOwner('b@x.com');
     expect(other.pending, 0);
     expect(s.m.containsKey(VoteOutbox.storeKey), isFalse);
-    expect(s.m[VoteOutbox.ownerKey], 'b@x.com');
+    expect(s.m[VoteOutbox.ownerKey], VoteOutbox.ownerDigest('b@x.com'));
+  });
+
+  test('sahip kaydı e-posta içermez; SHA-256 hex özetidir, büyük/küçük harf fark etmez', () async {
+    final s = FakeStore();
+    final o = make(s, FakeBackend());
+    await o.setOwner('A@X.com');
+    final v = s.m[VoteOutbox.ownerKey]!;
+    expect(v.toLowerCase().contains('a@x.com'), isFalse);
+    expect(v, matches(RegExp(r'^[0-9a-f]{64}$')));
+    expect(v, VoteOutbox.ownerDigest('a@x.com'));
+    expect(s.m.values.any((e) => e.contains('@')), isFalse);
+  });
+
+  test('eski düz metin sahip e-postayla eşleşirse özete yükseltilir, kutu korunur', () async {
+    final s = FakeStore(), b = FakeBackend()..errors.addAll([offline(), offline()]);
+    final o1 = make(s, b);
+    await o1.setOwner('a@x.com');
+    o1.add(OutboxKind.vote, 1, vote: 4);
+    await o1.resume();
+    o1.cancelRetry();
+    await settle();
+    s.m[VoteOutbox.ownerKey] = 'a@x.com'; // eski sürüm düz metin
+
+    final o2 = make(s, FakeBackend()..errors.add(offline()));
+    await o2.setOwner('A@x.com');
+    expect(o2.pending, 1);
+    o2.cancelRetry();
+    expect(s.m[VoteOutbox.ownerKey], VoteOutbox.ownerDigest('a@x.com'));
+    expect(s.m[VoteOutbox.storeKey], isNotNull);
+  });
+
+  test('eski düz metin sahip farklı e-postaysa kutu atılır', () async {
+    final s = FakeStore(), b = FakeBackend()..errors.addAll([offline(), offline()]);
+    final o1 = make(s, b);
+    await o1.setOwner('a@x.com');
+    o1.add(OutboxKind.vote, 1, vote: 4);
+    await o1.resume();
+    o1.cancelRetry();
+    await settle();
+    s.m[VoteOutbox.ownerKey] = 'a@x.com';
+
+    final o2 = make(s, FakeBackend());
+    await o2.setOwner('b@x.com');
+    expect(o2.pending, 0);
+    expect(s.m.containsKey(VoteOutbox.storeKey), isFalse);
+    expect(s.m[VoteOutbox.ownerKey], VoteOutbox.ownerDigest('b@x.com'));
   });
 
   test('belirsiz (zaman aşımı) oy, sunucudaki güncel oy eşitse yeniden gönderilmez', () async {
@@ -354,7 +400,7 @@ void main() {
       storage: mem,
     );
     await api.login(' A@X.com ', 'pw');
-    expect(mem.m[VoteOutbox.ownerKey], 'a@x.com');
+    expect(mem.m[VoteOutbox.ownerKey], VoteOutbox.ownerDigest('a@x.com'));
     api.outbox.add(OutboxKind.vote, 1, vote: 4);
     await Future<void>.delayed(const Duration(milliseconds: 30));
     api.outbox.cancelRetry();
