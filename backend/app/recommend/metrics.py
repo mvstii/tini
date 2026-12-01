@@ -263,3 +263,90 @@ def format_report(rep: Report, min_sample: int) -> list[str]:
         f"({rep.unheard_good}/{rep.unheard_voted} oylanan, havuz {rep.unheard_pooled}){warn}"
     )
     return lines
+
+
+@dataclass(frozen=True)
+class PredStep:
+    """Yeniden oynatılan tek oy adımı. predicted None: tahmin yok (MAE paydasına girmez)."""
+    actual: int
+    predicted: int | None
+    seed: bool  # hedef sanatçının önceki (başka parça) oyu var: öz-sanatçı tohumu
+    artist_loo: int | None  # aynı sanatçının önceki oyları çıkarılmış tahmin
+    n_votes: int  # adım öncesi güncel (farklı parça) oy sayısı
+    base_median: int  # önceki güncel oyların alt medyanı
+    base_mean: float
+
+
+@dataclass
+class PredictionStat:
+    n: int = 0
+    mae: float | None = None
+    mae_median: float | None = None  # taban çizgisi: hep alt medyan
+    mae_mean: float | None = None  # taban çizgisi: hep ortalama
+    seed_n: int = 0
+    seed_mae: float | None = None
+    nonseed_n: int = 0
+    nonseed_mae: float | None = None
+    loo_n: int = 0
+    loo_mae: float | None = None  # sanatçı-LOO ablasyonu
+    small_n: int = 0  # n_votes < quantile_min (varsayılan kesimler)
+    small_mae: float | None = None
+    large_n: int = 0  # n_votes >= quantile_min (empirik kesimler)
+    large_mae: float | None = None
+    no_prediction: int = 0  # eşlenmemiş sanatçı / hard-avoid / skor ya da tohum yok
+    graph_missing: bool = False
+
+
+def _mae(xs: list[float]) -> float | None:
+    return sum(xs) / len(xs) if xs else None
+
+
+def prediction_errors(steps: Iterable[PredStep], quantile_min: int = 0) -> PredictionStat | None:
+    """Tahmin hatası (MAE, kademe) ve taban çizgileri; tahmin üretilen adım yoksa None."""
+    steps = list(steps)
+    done = [x for x in steps if x.predicted is not None]
+    if not done:
+        return None
+
+    def err(x: PredStep) -> float:
+        return abs(x.actual - x.predicted)  # type: ignore[operator]
+
+    seed = [err(x) for x in done if x.seed]
+    non = [err(x) for x in done if not x.seed]
+    loo = [abs(x.actual - x.artist_loo) for x in done if x.artist_loo is not None]
+    small = [err(x) for x in done if x.n_votes < quantile_min]
+    large = [err(x) for x in done if x.n_votes >= quantile_min]
+    return PredictionStat(
+        n=len(done),
+        mae=_mae([err(x) for x in done]),
+        mae_median=_mae([abs(x.actual - x.base_median) for x in done]),
+        mae_mean=_mae([abs(x.actual - x.base_mean) for x in done]),
+        seed_n=len(seed), seed_mae=_mae(seed),
+        nonseed_n=len(non), nonseed_mae=_mae(non),
+        loo_n=len(loo), loo_mae=_mae(loo),
+        small_n=len(small), small_mae=_mae(small),
+        large_n=len(large), large_mae=_mae(large),
+        no_prediction=len(steps) - len(done),
+    )
+
+
+def _f(x: float | None) -> str:
+    return "—" if x is None else f"{x:.2f}"
+
+
+def format_prediction(st: PredictionStat, min_sample: int) -> list[str]:
+    head = "Tahmin doğruluğu (yeniden oynatma, iyimser: taze profil; hedef MAE <= 1.2 kademe)"
+    if st.graph_missing:
+        return [head, "  graf yok"]
+    if st.n < min_sample:
+        return [head, f"  yetersiz veri (n={st.n}, tahminsiz {st.no_prediction})"]
+    return [
+        head,
+        f"  MAE {_f(st.mae)} (n={st.n}, tahminsiz {st.no_prediction}); "
+        f"taban: alt medyan {_f(st.mae_median)}, ortalama {_f(st.mae_mean)}",
+        f"  tohum sanatçı {_f(st.seed_mae)} (n={st.seed_n}); "
+        f"tohum değil {_f(st.nonseed_mae)} (n={st.nonseed_n}); "
+        f"sanatçı-LOO {_f(st.loo_mae)} (n={st.loo_n})",
+        f"  varsayılan kesim (az oy) {_f(st.small_mae)} (n={st.small_n}); "
+        f"empirik kesim {_f(st.large_mae)} (n={st.large_n})",
+    ]

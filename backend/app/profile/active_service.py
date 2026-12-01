@@ -1,6 +1,6 @@
 """Aktif öğrenme kuyruğu için DB katmanı: sanatçı belirsizliği ve awaiting olayları."""
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from typing import Any
 
 from sqlalchemy import func, select
@@ -10,7 +10,8 @@ from app.config import GraphSettings, ProfileSettings, RecommendSettings
 from app.graph.matrix import GraphMatrix
 from app.graph.service import get_matrix
 from app.models import TasteProfile, Track, UnheardEvent, UserTrackArtist, VoteEvent
-from app.profile.active import predict_vote, uncertainty
+from app.profile.active import empirical_cutpoints, predict_vote, uncertainty
+from app.profile.scoring import VoteEvt, current_votes
 from app.recommend.ppr import artist_scores
 
 UNSET: Any = object()  # "ön yüklenmedi" işareti (None geçerli bir değerdir: profil yok)
@@ -78,14 +79,17 @@ def predicted_vote(
 ) -> int | None:
     """Oy yazılmadan ÖNCE çağrılır: son profil anlık görüntüsünde bu oy yoktur. Her uç durumda
     (az oy, önceki oy, profil/graf/sanatçı/skor yok) None."""
-    total, prior = db.execute(
-        select(
-            func.count(VoteEvent.track_id.distinct()),  # eşik: olay değil FARKLI parça sayısı
-            func.count().filter(VoteEvent.track_id == track_id),
-        ).where(
-            VoteEvent.user_id == user_id
+    events = [
+        VoteEvt(*r)
+        for r in db.execute(
+            select(VoteEvent.id, VoteEvent.track_id, VoteEvent.vote, VoteEvent.created_at).where(
+                VoteEvent.user_id == user_id
+            )
         )
-    ).one()
+    ]
+    current = current_votes(events)  # eşik ve sayımlar: olay değil FARKLI parça, güncel oy
+    total = len(current)
+    prior = any(e.track_id == track_id for e in current)
     if prior or total < pcfg.prediction_min_votes:
         return None
     row = db.scalar(
@@ -109,7 +113,11 @@ def predicted_vote(
     if artist is None or built is None:
         return None
     ref, scores = _cached_scores(built[1], row, rcfg)
-    return predict_vote(scores.get(artist), ref, pcfg.prediction_cutpoints)
+    cuts = empirical_cutpoints(
+        Counter(e.vote for e in current), pcfg.prediction_cutpoints,
+        pcfg.prediction_quantile_min_votes, pcfg.prediction_quantile_prior,
+    )
+    return predict_vote(scores.get(artist), ref, cuts)
 
 
 def mark_awaiting(db: Session, user_id, served_pool: set[int], statuses) -> None:
