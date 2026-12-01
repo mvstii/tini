@@ -21,6 +21,20 @@ void main() {
 
 /// Açılış: oturum ve tema okunurken marka ekranı gösterilir (en az kısa bir an), sonra
 /// uygulamaya yumuşakça geçilir.
+/// Sistem yazı boyutu en çok [maxTextScale]× uygulanır; sabit yükseklikli bileşenler taşmasın.
+/// Üst sınırın altındaki büyütme aynen korunur (erişilebilirlik).
+const double maxTextScale = 1.5;
+
+Widget clampTextScale(BuildContext context, Widget? child) {
+  final mq = MediaQuery.of(context);
+  return MediaQuery(
+    data: mq.copyWith(
+      textScaler: mq.textScaler.clamp(maxScaleFactor: maxTextScale),
+    ),
+    child: child ?? const SizedBox.shrink(),
+  );
+}
+
 class TiniBoot extends StatefulWidget {
   const TiniBoot({super.key});
 
@@ -158,6 +172,7 @@ class _TiniAppState extends State<TiniApp> with WidgetsBindingObserver {
 
     return MaterialApp(
       title: 'Tını',
+      builder: (context, child) => clampTextScale(context, child),
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
       themeMode: _themeMode,
