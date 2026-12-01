@@ -80,7 +80,7 @@ def test_api_first_vote_returns_prediction_from_prior_profile(client, db):
     r = client.post("/votes", json={"track": target.id, "vote": 2}, headers=h)
     assert r.status_code == 201
     j = r.json()
-    assert j["predicted"] == want and j["prediction_algo_version"] == "predict-1"
+    assert j["predicted"] == want and j["prediction_algo_version"] == "predict-2"
     assert j["track"] == target.id and j["vote"] == 2 and "id" in j
     clear_cache()
     clear_score_cache()

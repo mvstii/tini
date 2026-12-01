@@ -1,3 +1,4 @@
+import math
 from functools import lru_cache
 
 from cryptography.fernet import Fernet
@@ -202,7 +203,10 @@ class ProfileSettings(BaseSettings):
     # Tahminim (oy sonrası): sanatçı skoru persentili bu kesim noktalarıyla 1-6'ya eşlenir.
     prediction_cutpoints: tuple[float, ...] = (1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6)
     prediction_min_votes: int = 10  # bundan az oyu olan kullanıcıya tahmin gösterilmez
-    prediction_algo_version: str = "predict-1"
+    # Kesimler, kullanıcının güncel oy dağılımına (en az bu kadar farklı parça) prior ile karışır.
+    prediction_quantile_min_votes: int = 30
+    prediction_quantile_prior: float = 10.0
+    prediction_algo_version: str = "predict-2"
 
     @field_validator("prediction_cutpoints")
     @classmethod
@@ -211,6 +215,16 @@ class ProfileSettings(BaseSettings):
         if len(v) != 5 or not ordered or any(not 0 < c < 1 for c in v):
             raise ValueError("prediction_cutpoints: 5 elemanlı, artan, her biri (0,1) aralığında")
         return v
+
+    @model_validator(mode="after")
+    def _valid_prediction_quantiles(self) -> "ProfileSettings":
+        if not math.isfinite(self.prediction_quantile_prior) or self.prediction_quantile_prior <= 0:
+            raise ValueError("prediction_quantile_prior sonlu ve > 0 olmalı")
+        if self.prediction_min_votes < 1:
+            raise ValueError("prediction_min_votes >= 1 olmalı")
+        if self.prediction_min_votes > self.prediction_quantile_min_votes:
+            raise ValueError("prediction_min_votes <= prediction_quantile_min_votes olmalı")
+        return self
 
     # Aktif öğrenme kuyruğu (Faz 5 S2)
     queue_algo_version: str = "queue-7"
@@ -323,7 +337,15 @@ class RecommendSettings(BaseSettings):
     fresh_list_size: int = 15
     fresh_window_days: int = 30  # yalnız bu kadar gün içindeki yayınlar
     fresh_half_life_days: float = 14.0  # yenilik çarpanı yarılanma süresi
+    eval_prediction_max_steps: int = 300  # tahmin oynatma tavanı (en yeni adımlar)
     eval_min_sample: int = 10  # değerlendirme raporunda bunun altındaki oranlar "yetersiz veri"
+
+    @field_validator("eval_prediction_max_steps")
+    @classmethod
+    def _valid_max_steps(cls, v: int) -> int:
+        if v < 1:  # xs[-0:] tavan değil tüm listeyi döndürür
+            raise ValueError("eval_prediction_max_steps >= 1 olmalı")
+        return v
 
 
 class ReleasesSettings(BaseSettings):

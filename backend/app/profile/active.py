@@ -41,6 +41,23 @@ def predict_vote(
     return 1 + sum(1 for c in cutpoints if c < p)
 
 
+def empirical_cutpoints(
+    counts: Mapping[int, int], default: Sequence[float], min_votes: int, prior: float
+) -> tuple[float, ...]:
+    """Kullanıcının güncel oy dağılımına uyan kesimler (saf). n < min_votes ise `default`.
+    Aksi halde c_k = (n·F(k) + m·default_k) / (n + m), F(k) = oyu <= k olanların payı, k=1..5;
+    prior m > 0 olduğundan kesimler (0,1) içinde kesin artan kalır. F ağırlıksız sayımdır (sönüm
+    yok) ve mid-rank persentil ölçeğiyle birebir aynı değildir (bilinçli yaklaşım)."""
+    n = sum(counts.values())
+    if n < min_votes or n == 0:
+        return tuple(default)
+    out: list[float] = []
+    for k in range(1, 6):
+        f = sum(c for v, c in counts.items() if v <= k) / n
+        out.append((n * f + prior * default[k - 1]) / (n + prior))
+    return tuple(out)
+
+
 def order_unresolved(tracks: Sequence[int], pool: set[int], seed: int) -> list[int]:
     """Sanatçısı eşlenmemiş parçalar (belirsizlik hesaplanamaz): havuzdakiler önce, sonra
     tohumlu özet sırası. Eşlenmişlerden sonra gösterilir; oy olay olarak kaydolur, profil
