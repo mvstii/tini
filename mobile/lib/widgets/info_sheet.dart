@@ -48,7 +48,9 @@ class InfoIconButton extends StatelessWidget {
     final t = TiniTokens.of(context);
     return IconButton(
       tooltip: TiniStrings.infoTooltip,
-      visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(kMinInteractiveDimension),
+      ),
       icon: Icon(Icons.help_outline_rounded, size: 20, color: t.muted),
       onPressed: () => showTiniInfoSheet(context, title: title, body: body),
     );

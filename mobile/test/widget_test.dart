@@ -18,6 +18,7 @@ import 'package:tini/screens/home_screen.dart';
 import 'package:tini/screens/list_screen.dart';
 import 'package:tini/screens/rating_screen.dart';
 import 'package:tini/screens/shell.dart';
+import 'package:tini/theme/tini_tokens.dart';
 import 'package:tini/ui/components/components.dart';
 import 'package:tini/widgets/artist_avatar.dart';
 import 'package:tini/widgets/preview_button.dart';
@@ -956,6 +957,161 @@ void main() {
       expect(find.text('Taze'), findsWidgets);
     });
 
+    testWidgets('why-sheet at 360 px and 2.0x text has no overflow, with strip', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final body = {
+        'id': 9,
+        'items': [
+          {
+            'position': 1,
+            'name': 'Gama',
+            'title': null,
+            'reasons': [
+              {'seed_id': 10, 'seed_name': 'Seed A', 'share': 0.5, 'is_anchor': true},
+              {'seed_id': 11, 'seed_name': 'Seed B', 'share': 0.3, 'is_anchor': false},
+            ],
+          },
+        ],
+      };
+      final api = _api(
+        (req) async => http.Response.bytes(utf8.encode(jsonEncode(body)), 201),
+        _MemoryStorage(),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (c, child) => MediaQuery(
+            data: MediaQuery.of(c).copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: child!,
+          ),
+          home: ListScreen(api: api),
+        ),
+      );
+      await tester.tap(find.text('Liste üret'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'list');
+      expect(find.byKey(const ValueKey('reason-strip')), findsWidgets);
+      await tester.tap(find.byType(TrackRow).first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('why-sheet')), findsOneWidget);
+      expect(find.byKey(const ValueKey('open-in-spotify')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('reason badge is not double-scaled at 2.0x text', (
+      tester,
+    ) async {
+      final e = ListEntry(1, 'X', null, [Reason(1, 'Seed', 0.6, true)]);
+      Future<double> badge(double scale) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (c, child) => MediaQuery(
+              data: MediaQuery.of(c)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: ReasonSentence(e, style: const TextStyle(fontSize: 10)),
+            ),
+          ),
+        );
+        // Boyama dönüşümü (metin ölçeği) dahil görsel genişlik.
+        final f = find.byType(VoteBadge);
+        return tester.getBottomRight(f).dx - tester.getTopLeft(f).dx;
+      }
+
+      final w1 = await badge(1.0);
+      final w2 = await badge(2.0);
+      expect(w1, closeTo(13, 0.01));
+      expect(w2, closeTo(26, 0.01)); // 2x (4x degil)
+    });
+
+    testWidgets('why sheet buttons: side by side at 1.0x, stacked at 2.0x', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = _api(
+        (req) async => http.Response.bytes(utf8.encode(jsonEncode(listJson)), 201),
+        _MemoryStorage(),
+      );
+      Future<(Rect, Rect)> open(double scale) async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (c, child) => MediaQuery(
+              data: MediaQuery.of(c)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: ListScreen(api: api),
+          ),
+        );
+        await tester.tap(find.text('Liste üret'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(TrackRow).first);
+        await tester.pumpAndSettle();
+        return (
+          tester.getRect(find.byKey(const ValueKey('object-similarity'))),
+          tester.getRect(find.byKey(const ValueKey('open-in-spotify'))),
+        );
+      }
+
+      var (a, b) = await open(1.0);
+      expect(a.top, lessThan(b.bottom), reason: '1.0x yan yana');
+      expect(b.top, lessThan(a.bottom), reason: '1.0x yan yana');
+      expect(a.right, lessThan(b.left));
+      (a, b) = await open(2.0);
+      expect(b.top, greaterThan(a.bottom - 0.01), reason: '2.0x alt alta');
+    });
+
+    testWidgets('why sheet legend colors follow filtered strip shares', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final body = {
+        'id': 9,
+        'items': [
+          {
+            'position': 1,
+            'name': 'Gama',
+            'title': null,
+            'reasons': [
+              {'seed_id': 9, 'seed_name': 'Bad', 'share': 0.0, 'is_anchor': false},
+              {'seed_id': 10, 'seed_name': 'Low', 'share': 0.3, 'is_anchor': false},
+              {'seed_id': 11, 'seed_name': 'High', 'share': 0.5, 'is_anchor': true},
+            ],
+          },
+        ],
+      };
+      final api = _api(
+        (req) async => http.Response.bytes(utf8.encode(jsonEncode(body)), 201),
+        _MemoryStorage(),
+      );
+      await tester.pumpWidget(MaterialApp(home: ListScreen(api: api)));
+      await tester.tap(find.text('Liste üret'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TrackRow).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Bad'), findsNothing);
+      final rows = tester.widgetList<AnchorRow>(find.byType(AnchorRow)).toList();
+      expect(rows.map((r) => r.title), ['High', 'Low']);
+      expect(rows.map((r) => r.barColor), [
+        TiniVote.efsaneStart,
+        TiniTokens.pink,
+      ]);
+      expect(
+        find.text('Skorun %80 oranında bu 2 şarkıdan geliyor'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('ArtistAvatar shows the initial when there is no photo', (
       tester,
     ) async {
@@ -1453,7 +1609,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Keşfet'), findsOneWidget);
       expect(find.text('Şarkı Adı'), findsOneWidget);
-      expect(find.textContaining('★ Seed %60'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ReasonSentence),
+          matching: find.textContaining('Seed %60', findRichText: true),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(ReasonSentence),
+          matching: find.byType(VoteBadge),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('daily-vote-5')));
       await tester.pumpAndSettle();
       expect(castVotes, [

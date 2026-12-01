@@ -74,6 +74,7 @@ abstract final class TiniStrings {
   static const noProfile = 'Önce oylayıp profilini kur.';
   static const unreachable = 'Sunucuya ulaşılamadı';
   static const retry = 'Yeniden dene';
+  static const reasonLead = 'Sevdiğin sanatçılara benzediği için: ';
   static const noAnchorReason = 'Bu öneri için çapa gerekçesi hesaplanamadı';
   static String reasonShort(String name, int pct) => 'Benzer: $name %$pct';
   static const whyTitle = 'Neden bu şarkı?';

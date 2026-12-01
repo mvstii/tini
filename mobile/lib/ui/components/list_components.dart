@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../strings.dart';
 import '../../theme/tini_tokens.dart';
+import 'reason_strip.dart';
 import 'tini_cover.dart';
 import 'vote_widgets.dart';
 
@@ -94,7 +95,11 @@ class TrackRow extends StatelessWidget {
     this.fit,
     this.isNew = false,
     this.onTap,
+    this.reasonShares = const [],
   });
+
+  /// Gerekçe şeridi payları (bkz. [reasonStripShares]); boşsa şerit çizilmez.
+  final List<double> reasonShares;
   final String title;
   final String artist;
   final TrackSlot slot;
@@ -189,6 +194,10 @@ class TrackRow extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (reasonShares.isNotEmpty) ...[
+                        const SizedBox(height: TiniTokens.reasonStripHeight),
+                        ReasonStrip(shares: reasonShares),
+                      ],
                     ],
                   ),
                 ),
@@ -231,7 +240,11 @@ class AnchorRow extends StatelessWidget {
     this.vote,
     this.coverSeed,
     this.coverUrl,
+    this.barColor,
   });
+
+  /// Katkı çubuğu rengi (gerekçe şeridiyle aynı renk: lejant); null ise marka gradyanı.
+  final Color? barColor;
   final String title;
   final String artist;
 
@@ -290,15 +303,19 @@ class AnchorRow extends StatelessWidget {
                       if (vote != null) ...[
                         VoteBadge(vote: vote!, size: 20),
                         const SizedBox(width: 4),
-                        Text(
-                          TiniStrings.gaveSuffix,
-                          style: TiniTokens.secondary.copyWith(color: t.muted),
+                        Flexible(
+                          child: Text(
+                            TiniStrings.gaveSuffix,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TiniTokens.secondary.copyWith(color: t.muted),
+                          ),
                         ),
                       ],
                     ],
                   ),
                 const SizedBox(height: 6),
-                SlotBar(value: share),
+                SlotBar(value: share, color: barColor),
               ],
             ),
           ),

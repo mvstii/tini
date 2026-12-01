@@ -147,6 +147,9 @@ class TiniTokens extends ThemeExtension<TiniTokens> {
   // Spotify bağlantı vurgusu: koyuda marka yeşili, açıkta okunur koyu ton
   static const spotifyOnLight = Color(0xFF138A3D);
 
+  // Gerekçe şeridi yüksekliği (dekoratif segmentli çubuk)
+  static const double reasonStripHeight = 4;
+
   // --- Yarıçaplar ---
   static const double rCoverSmall = 8;
   static const double rCard = 16;
