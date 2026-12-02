@@ -32,22 +32,6 @@ class _Thumb extends StatelessWidget {
   }
 }
 
-/// Tam ekran hata: ortak kart + "Yeniden dene".
-Widget _errorState(String text, VoidCallback onRetry) => Center(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: StateNote.error(text, onRetry: onRetry),
-      ),
-    );
-
-/// Tam ekran boş durum: ortak kart.
-Widget _emptyState(String text, IconData icon) => Center(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: StateNote.empty(text, icon: icon),
-      ),
-    );
-
 String _title(TrackCard t) => t.title ?? 'Şarkı bilgisi yükleniyor…';
 
 /// Servis aramasından şarkı bulur; sonuca dokununca yorum sayfası açılır.
@@ -137,11 +121,11 @@ class _SearchScreenState extends State<SearchScreen> {
             preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
       ),
       body: _error != null
-          ? _errorState(_error!, _run)
+          ? Center(child: Padding(padding: const EdgeInsets.all(16), child: StateNote.error(_error!, onRetry: _run)))
           : r == null
               ? const Center(child: Text('Dinlediğin ya da merak ettiğin şarkıyı ara'))
               : r.isEmpty
-                  ? _emptyState('Sonuç yok', Icons.search_off_rounded)
+                  ? const Center(child: Padding(padding: EdgeInsets.all(16), child: StateNote.empty('Sonuç yok', icon: Icons.search_off_rounded)))
                   : ListView.builder(
                       itemCount: r.length,
                       itemBuilder: (_, i) {
@@ -331,16 +315,16 @@ class _LaterScreenState extends State<LaterScreen> {
         ],
       ),
       body: _error != null
-          ? _errorState(_error!, _reload)
+          ? Center(child: Padding(padding: const EdgeInsets.all(16), child: StateNote.error(_error!, onRetry: _reload)))
           : items == null
-              ? const Center(child: CircularProgressIndicator())
+              ? const SingleChildScrollView(padding: EdgeInsets.all(16), child: SkeletonList())
               : items.isEmpty
-                  ? _emptyState(
+                  ? Center(child: Padding(padding: const EdgeInsets.all(16), child: StateNote.empty(
                       _likes
                           ? 'Henüz beğendiğin şarkı yok. Oylama kartındaki kalbe dokun.'
                           : 'Liste boş. Oylama ekranında bir kartı sağa kaydırınca '
                               'buraya eklenir.',
-                      _likes ? Icons.favorite_border_rounded : Icons.bookmark_border_rounded)
+                      icon: _likes ? Icons.favorite_border_rounded : Icons.bookmark_border_rounded)))
                   : ListView.builder(
                       itemCount: items.length,
                       itemBuilder: (_, i) {
@@ -537,12 +521,12 @@ class _TrackScreenState extends State<TrackScreen> {
           const Divider(height: 1),
           Expanded(
             child: _error != null
-                ? _errorState(_error!, _reload)
+                ? Center(child: Padding(padding: const EdgeInsets.all(16), child: StateNote.error(_error!, onRetry: _reload)))
                 : items == null
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const SingleChildScrollView(padding: EdgeInsets.all(16), child: SkeletonList())
                     : items.isEmpty
-                        ? _emptyState('Henüz yorum yok. İlk yorumu sen yaz.',
-                            Icons.chat_bubble_outline_rounded)
+                        ? const Center(child: Padding(padding: EdgeInsets.all(16), child: StateNote.empty('Henüz yorum yok. İlk yorumu sen yaz.',
+                            icon: Icons.chat_bubble_outline_rounded)))
                         : ListView.separated(
                             itemCount: items.length,
                             separatorBuilder: (_, _) => const Divider(height: 1),

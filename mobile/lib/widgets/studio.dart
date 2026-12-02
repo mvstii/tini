@@ -257,17 +257,24 @@ class StateNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final color = isError ? scheme.error : scheme.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: StudioSurface(
-        padding: const EdgeInsets.all(14),
-        child: Row(children: [
-          Icon(icon, color: color),
-          const SizedBox(width: 12),
-          Expanded(child: Text(text, style: TextStyle(color: color))),
-          if (onRetry != null)
-            TextButton(onPressed: onRetry, child: const Text(TiniStrings.retry)),
-        ]),
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: StudioSurface(
+          padding: const EdgeInsets.all(14),
+          child: Row(children: [
+            Icon(icon, color: color),
+            const SizedBox(width: 12),
+            Expanded(
+                child: Text(text,
+                    style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+                        .copyWith(color: color))),
+            if (onRetry != null)
+              TextButton(onPressed: onRetry, child: const Text(TiniStrings.retry)),
+          ]),
+        ),
       ),
     );
   }
@@ -495,6 +502,22 @@ class SkeletonCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [count] adet alt boşluklu [SkeletonCard]'dan oluşan yükleme listesi.
+class SkeletonList extends StatelessWidget {
+  const SkeletonList({super.key, this.count = 5, this.height = 66});
+  final int count;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        for (var i = 0; i < count; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: SkeletonCard(height: height),
+          ),
+      ]);
 }
 
 /// Çocuğu [index]'e göre gecikmeli olarak yumuşakça yukarı kayarak görünür kılar.

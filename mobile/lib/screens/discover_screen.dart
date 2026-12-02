@@ -324,10 +324,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             ),
             const SizedBox(height: 6),
             if (_releases == null && _releaseError == null)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              )
+              const SkeletonList(count: 3)
             else if (_releaseError != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
