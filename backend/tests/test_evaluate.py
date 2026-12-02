@@ -3,8 +3,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from test_lists_api import client, db, library_track, mk_artist, register, setup_user  # noqa: F401
 
-from app.jobs.evaluate import collect, collect_sources
+from app.jobs.evaluate import collect, collect_diagnosis, collect_sources
 from app.models import (
+    ArtistEdge,
     GeneratedList,
     ListFeedback,
     ListItem,
@@ -15,10 +16,13 @@ from app.models import (
 from app.recommend.metrics import (
     EvalItem,
     PoolEvent,
+    SourcedVote,
     TrackVote,
+    diagnose_score,
     evaluate_items,
     evaluate_sources,
     evaluate_unheard,
+    format_diagnosis,
     format_report,
     format_sources,
     spearman,
@@ -191,3 +195,53 @@ def test_unknown_source_is_stored_as_null(client, db):  # noqa: F811
     assert db.scalars(select(VoteEvent.source).where(VoteEvent.track_id == t.id)).all() == [
         None, None,
     ]
+
+
+def sv(i, artist, vote, source):
+    return SourcedVote(i, artist, vote, LATER, source)
+
+
+def test_diagnose_hub_bias_pattern():
+    # Skor derece ile artıyor, derece oyu düşürüyor: hub yanlılığı imzası.
+    scores = [0.9, 0.8, 0.7, 0.3, 0.2, 0.1]
+    items = [item(i + 1, i + 1, "familiar", score=s) for i, s in enumerate(scores)]
+    degree = {1: 90, 2: 80, 3: 70, 4: 30, 5: 20, 6: 10}
+    votes = [sv(i, i, v, "library") for i, v in zip(range(1, 7), (1, 2, 2, 5, 6, 6), strict=True)]
+    d = diagnose_score(items, votes, degree)
+    assert d.score_degree[0] == 1.0
+    assert d.degree_vote[0] is not None and d.degree_vote[0] < -0.95
+    assert d.by_source["kütüphane"][1] == 6 and "keşif" not in d.by_source
+    assert d.degree_median == 50 and d.low_degree[1] == 3 and d.high_degree[1] == 3
+    text = "\n".join(format_diagnosis(d, min_sample=1))
+    assert "gelen kenar sayısı ↔ oy ρ -0.97" in text
+
+
+def test_diagnose_source_classes_and_exposure_and_fresh():
+    items = [item(1, 1, score=0.9), item(2, 2, score=0.8), item(3, 3, score=0.2),
+             item(4, 4, score=0.1), item(5, 5, "fresh", score=0.5)]
+    votes = [sv(1, 1, 5, "probe"), sv(2, 2, 4, "suggested"), sv(3, 3, 2, None),
+             sv(4, 5, 6, "library")]
+    d = diagnose_score(items, votes, {})
+    assert d.by_source["keşif"][1] == 2 and d.by_source["bilinmeyen"][1] == 1
+    assert "kütüphane" not in d.by_source  # fresh sanatçının oyu sayılmaz
+    assert d.voted_top == (2, 2) and d.voted_bottom == (1, 2)
+    assert diagnose_score([], [], {}).degree_median is None
+
+
+def test_collect_diagnosis_is_read_only_and_counts_nonfresh_items(client, db):  # noqa: F811
+    h, seed, c1, c2 = setup_user(client, db, "ev2@example.com", "EW")
+    uid = db.scalar(select(User.id).where(User.email == "ev2@example.com"))
+    lst = client.post("/lists/generate", headers=h).json()
+    target = db.scalar(select(ListItem.artist_id).where(ListItem.list_id == lst["id"]))
+    expires = datetime.now(UTC) + timedelta(days=30)
+    db.add_all([ArtistEdge(src=a, dst=target, source="lastfm", weight=0.5, expires_at=expires)
+                for a in (c1.id, c2.id) if a != target])
+    db.flush()
+    before = db.scalar(select(func.count()).select_from(ArtistEdge))
+    d = collect_diagnosis(db, uid)
+    assert db.scalar(select(func.count()).select_from(ArtistEdge)) == before
+    nonfresh = db.scalar(
+        select(func.count()).select_from(ListItem)
+        .where(ListItem.list_id == lst["id"], ListItem.slot != "fresh")
+    )
+    assert nonfresh > 0 and d.voted_top[1] + d.voted_bottom[1] == nonfresh

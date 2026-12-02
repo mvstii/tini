@@ -21,6 +21,7 @@ from app.config import (
 from app.db import make_engine
 from app.graph.service import get_matrix
 from app.models import (
+    ArtistEdge,
     GeneratedList,
     ListFeedback,
     ListItem,
@@ -35,16 +36,20 @@ from app.profile.active import empirical_cutpoints, predict_vote
 from app.profile.build import ProfileVote, build_profile
 from app.profile.scoring import VoteEvt, current_votes, implicit_positives, score_votes
 from app.recommend.metrics import (
+    Diagnosis,
     EvalItem,
     PoolEvent,
     PredictionStat,
     PredStep,
     Report,
+    SourcedVote,
     SourceStat,
     TrackVote,
+    diagnose_score,
     evaluate_items,
     evaluate_sources,
     evaluate_unheard,
+    format_diagnosis,
     format_prediction,
     format_report,
     format_sources,
@@ -107,6 +112,43 @@ def collect(db: Session, user_id) -> Report:
     ]
     evaluate_unheard(rep, pool, track_votes)
     return rep
+
+
+def collect_diagnosis(db: Session, user_id) -> Diagnosis:
+    """Skor ↔ oy ters ilişkisi tanısı; yalnız okur. Hub ölçüsü: artist_edge GELEN kenar sayısı."""
+    items = [
+        EvalItem(*r)
+        for r in db.execute(
+            select(
+                ListItem.list_id, ListItem.position, ListItem.artist_id, ListItem.slot,
+                ListItem.score, GeneratedList.created_at,
+            )
+            .join(GeneratedList, GeneratedList.id == ListItem.list_id)
+            .where(GeneratedList.user_id == user_id)
+        )
+    ]
+    artist = func.coalesce(Track.artist_id, UserTrackArtist.artist_id)
+    votes = [
+        SourcedVote(*r)
+        for r in db.execute(
+            select(VoteEvent.id, artist, VoteEvent.vote, VoteEvent.created_at, VoteEvent.source)
+            .join(Track, Track.id == VoteEvent.track_id)
+            .outerjoin(
+                UserTrackArtist,
+                (UserTrackArtist.track_id == VoteEvent.track_id)
+                & (UserTrackArtist.user_id == user_id),
+            )
+            .where(VoteEvent.user_id == user_id, artist.is_not(None))
+        )
+    ]
+    degree = dict(
+        db.execute(
+            select(ArtistEdge.dst, func.count(func.distinct(ArtistEdge.src)))
+            .where(ArtistEdge.dst.in_({i.artist_id for i in items}))
+            .group_by(ArtistEdge.dst)
+        ).all()
+    )
+    return diagnose_score(items, votes, degree)
 
 
 def collect_sources(db: Session, user_id) -> dict[str, SourceStat]:
@@ -217,6 +259,7 @@ def run(email: str) -> list[str]:
             raise SystemExit(f"Kullanıcı yok: {email}")
         return [
             *format_report(collect(db, user.id), cfg.eval_min_sample),
+            *format_diagnosis(collect_diagnosis(db, user.id), cfg.eval_min_sample),
             *format_sources(collect_sources(db, user.id), cfg.eval_min_sample),
             *format_prediction(
                 collect_prediction(db, user.id, pcfg, cfg, gcfg), cfg.eval_min_sample
