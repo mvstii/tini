@@ -1403,7 +1403,7 @@ void main() {
       await tester.tap(find.text('Liste üret'));
       await tester.pumpAndSettle();
       expect(find.text('Beta'), findsOneWidget);
-      expect(find.text('Benzer: Seed A %60'), findsOneWidget);
+      expect(find.textContaining('Keşif · Benzer: Seed A %60', findRichText: true), findsOneWidget);
       // Satır dokunuşu şarkı çalmaz; Gerekçe panelini açar.
       expect(find.byType(PreviewButton), findsNothing);
       await tester.tap(find.text('Beta'));

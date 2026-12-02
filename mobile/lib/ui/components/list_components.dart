@@ -183,8 +183,24 @@ class TrackRow extends StatelessWidget {
                           ),
                           const SizedBox(width: 6),
                           Expanded(
-                            child: Text(
-                              reason,
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: slot.label,
+                                    style: TextStyle(
+                                      // Açık zeminde parlak slot renkleri okunmaz.
+                                      color:
+                                          Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? slot.color
+                                          : t.muted,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  TextSpan(text: ' · $reason'),
+                                ],
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TiniTokens.caption.copyWith(

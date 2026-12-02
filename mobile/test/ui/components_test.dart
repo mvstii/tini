@@ -93,10 +93,26 @@ void main() {
         onTap: () => n++,
       )));
       expect(find.text('YENİ'), findsOneWidget);
-      expect(find.text('gerekçe metni'), findsOneWidget);
+      expect(find.textContaining('gerekçe metni', findRichText: true), findsOneWidget);
       expect(find.text('%88'), findsOneWidget);
       await tester.tap(find.byType(TrackRow));
       expect(n, 1);
+    });
+    testWidgets('dört slot etiketi görünür, 360 px overflow yok', (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      for (final s in TrackSlot.values) {
+        await tester.binding.setSurfaceSize(const Size(360, 640));
+        await tester.pumpWidget(host(TrackRow(
+          title: 'Çok uzun bir şarkı başlığı burada duruyor',
+          artist: 'A',
+          slot: s,
+          reason: 'çok uzun bir gerekçe metni burada da uzayıp gidiyor',
+          fit: 88,
+          isNew: true,
+        )));
+        expect(find.textContaining(s.label, findRichText: true), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
     });
     testWidgets('fit yoksa yüzde gösterilmez', (tester) async {
       await tester.pumpWidget(host(const TrackRow(title: 'T', artist: 'A', slot: TrackSlot.fit, reason: 'r')));
