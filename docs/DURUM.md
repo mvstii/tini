@@ -15,6 +15,12 @@ Son güncelleme: 2 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - Bilinen sınırlar: aynı kimlikle farklı parça/oy gelirse eski olay sessizce döner (yük karşılaştırılmaz; istemci kimliği op başına bir kez üretir). Tekrar yanıtındaki unheard `state/presentations` o anki durumu yansıtır. Yarış testi gerçek iki bağlantıyla değil, ön kontrol körlenerek simüle edilir. **Göç numarası `0025` #124 ile çakışıyor:** hangisi sonra birleşirse `0026`ya taşınmalı.
 - Backend 581 test (yerel `tini-test-pg`, boş `tini_idem` DB'si), mobil analyze temiz + 219 test geçti. Canlı Neon'a göç birleşmeyle (Render açılışı) çalışır; geliştirici onayı bekler.
 
+## Geçmiş oyların başlık/kapağı (2 Aralık 2026, dal `fix/gecmis-meta-yenile`)
+
+- Belirti: profil ekranında geçmiş oylar numara olarak, kapaksız görünüyordu. Neden: `GET /votes/history` yalnızca `user_track_meta`'yı birleştiriyordu; Spotify metadata'sı TTL (24 sa) dolunca silinir (`meta_purge`), eski oyların başlığı kalmıyordu. `/later` ve `/likes` zaten `track_cards` ile servisten yeniliyordu.
+- Düzeltme: `history` artık `track_cards` kullanır; süresi dolmuş/silinmiş meta bağlı servisten ISRC ile yenilenip TTL'li önbelleğe yazılır (istek başına en çok 30 çağrı, kalanı sonraki istekte; servis bağlı değilse başlık null). Veri saklama kuralı değişmedi. Test: silinmiş + süresi dolmuş + taze meta; düzeltme olmadan başarısız olduğu doğrulandı. Backend 574 test, ruff temiz.
+- Sınır: 30'dan çok eksik meta olan sayfa birkaç istekte tamamlanır; servis bağlı değilken (ör. Spotify imzası/yetkisi düşmüşken) numaralar sürer. Mobil tarafta değişiklik yok.
+
 ## Slot etiketleri ve liveRegion (2 Aralık 2026, dal `feat/ui-slot-etiket`)
 
 - Yalnız mobil. `TrackRow` gerekçe satırı "<slot etiketi> · <gerekçe>" gösterir; slot ayrımı artık yalnız renge dayanmaz. Etiket rengi koyu temada slot rengi, açık temada `t.muted` (açık zeminde parlak slot renkleri ~1.7:1). Liste başlık özeti (`N şarkı`, Keşif/Taze) `liveRegion` içinde.
