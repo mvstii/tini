@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tini/api.dart';
 import 'package:tini/screens/tracks_screen.dart';
+import 'package:tini/widgets/studio.dart';
 
 class _Mem extends FlutterSecureStorage {
   final data = <String, String>{'session': 'T'};
@@ -308,5 +310,34 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('vote-5')));
     await tester.pumpAndSettle();
     expect(haptics, contains('HapticFeedbackType.mediumImpact'));
+  });
+
+  testWidgets('later list: loading shows skeleton, no spinner', (tester) async {
+    final gate = Completer<http.Response>();
+    final api = await _api((r) => gate.future);
+    await tester.pumpWidget(MaterialApp(home: LaterScreen(api: api)));
+    await tester.pump();
+    expect(find.byType(SkeletonList), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    gate.complete(_json({'items': []}));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('later list: error shows StateNote with retry', (tester) async {
+    final api = await _api((r) async => _json({'detail': 'x'}, 500));
+    await tester.pumpWidget(MaterialApp(home: LaterScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.byType(StateNote), findsOneWidget);
+    expect(find.text('Yeniden dene'), findsOneWidget);
+  });
+
+  testWidgets('later list: empty shows StateNote', (tester) async {
+    final api = await _api((r) async => _json({'items': []}));
+    await tester.pumpWidget(MaterialApp(home: LaterScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.byType(StateNote), findsOneWidget);
+    expect(find.textContaining('Liste boş'), findsOneWidget);
+    expect(find.byIcon(Icons.bookmark_border_rounded), findsOneWidget);
+    expect(find.byType(SkeletonList), findsNothing);
   });
 }

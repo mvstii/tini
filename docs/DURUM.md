@@ -8,6 +8,12 @@ Son güncelleme: 2 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
 
+## İskelet ve durum bileşenleri (2 Aralık 2026, dal `feat/ui-iskelet-durumlar`)
+
+- Yalnız mobil. `SkeletonList` eklendi; Daha Sonra/Beğeniler (`tracks_screen`) ve Keşfet yayın listesi ham spinner yerine iskelet gösterir. `tracks_screen` özel hata/boş yardımcıları kaldırıldı, ortak `StateNote` kullanılır. `StateNote` tema `bodyMedium` stilini kullanır ve `Semantics(liveRegion)` ile sarılıdır.
+- Bilerek dokunulmayanlar: `recommendations_screen` oy ilerleme halkası, `rating_screen` kart içi `busy` göstergesi, düğme içi spinner'lar, ince `LinearProgressIndicator`lar.
+- `flutter analyze` temiz, `flutter test` 217 geçti, golden testleri geçti. Testler yalnız `LaterScreen`'i kapsar (SearchScreen/TrackScreen/Keşfet iskeleti test dışı). Keşfet'te eski spinner'ın 24 px dolgusu kalktı; telefonda görsel doğrulama yok. `tracks_screen`'de `Center`+`Padding` sarmalayıcı 6 yerde tekrarlı (boşluk token paketinde toplanacak).
+
 ## Token birleştirme (2 Aralık 2026, dal `refactor/token-birlestirme`)
 
 - Yalnız mobil, görsel değişim sıfır. `TiniShape` kaldırıldı; yarıçap ve yazı boyu tek kaynak `TiniTokens`: yeni `rXs` 6, `rMd` 12, `rChip` 14, `rLg` 20, `rXl` 24, `bodyLarge` 16, `bodyLead` 15. Gömülü `BorderRadius.circular(n)` ve `fontSize` değerleri tokena bağlandı (1 ve 2 px ince detaylar istisna).
