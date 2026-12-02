@@ -345,8 +345,13 @@ def history(
     offset: int = 0,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
+    http: httpx.Client = Depends(get_http),
 ) -> dict:
-    """Parça başına güncel oy (son olay), yeniden eskiye. Başlık varsa önbellekten."""
+    """Parça başına güncel oy (son olay), yeniden eskiye. Başlık/kapak kullanıcıya özel TTL
+    önbelleğinden gelir; süresi dolmuş ya da silinmiş olanlar bağlı servisten yenilenir
+    (istek başına en çok `_REFRESH_MAX` çağrı; servis yoksa başlık null kalır)."""
+    from app.tracks import track_cards
+
     latest = (
         select(VoteEvent.track_id, VoteEvent.vote, VoteEvent.created_at)
         .where(VoteEvent.user_id == user.id)
@@ -356,22 +361,18 @@ def history(
     )
     total = db.scalar(select(func.count()).select_from(latest))
     rows = db.execute(
-        select(latest.c.track_id, latest.c.vote, latest.c.created_at, UserTrackMeta.title,
-               UserTrackMeta.artist_names, UserTrackMeta.image_url)
-        .outerjoin(
-            UserTrackMeta,
-            (UserTrackMeta.track_id == latest.c.track_id) & (UserTrackMeta.user_id == user.id),
-        )
+        select(latest.c.track_id, latest.c.vote, latest.c.created_at)
         .order_by(latest.c.created_at.desc(), latest.c.track_id)
         .limit(min(max(limit, 1), 200))
         .offset(max(offset, 0))
     ).all()
+    cards = track_cards(db, user, [r[0] for r in rows], http)
     return {
         "total": total,
         "items": [
-            {"track": t, "vote": v, "voted_at": at.isoformat(), "title": title,
-             "artists": names, "image": image}
-            for t, v, at, title, names, image in rows
+            {"track": t, "vote": v, "voted_at": at.isoformat(), "title": cards[t]["title"],
+             "artists": cards[t]["artists"], "image": cards[t]["image"]}
+            for t, v, at in rows
         ],
     }
 
