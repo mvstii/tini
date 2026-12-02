@@ -23,8 +23,8 @@ abstract class OutboxStore {
 
 /// Gönderim uçları (üretimde `Api`, testte sahte).
 abstract class OutboxBackend {
-  Future<int?> castVote(int track, int vote, {String? source});
-  Future<void> markUnheard(int track, {String? source});
+  Future<int?> castVote(int track, int vote, {String? source, String? clientEventId});
+  Future<void> markUnheard(int track, {String? source, String? clientEventId});
   Future<void> addLater(int track);
 
   /// Kullanıcının parçadaki güncel oyu (yoksa null); belirsiz yeniden gönderimde mutabakat.
@@ -360,10 +360,11 @@ class VoteOutbox extends ChangeNotifier {
       switch (op.kind) {
         case OutboxKind.vote:
         case OutboxKind.revert:
-          final p = await _backend.castVote(op.track, op.vote!, source: op.source);
+          final p = await _backend.castVote(op.track, op.vote!,
+              source: op.source, clientEventId: op.id);
           return (_Result.sent, p);
         case OutboxKind.unheard:
-          await _backend.markUnheard(op.track, source: op.source);
+          await _backend.markUnheard(op.track, source: op.source, clientEventId: op.id);
         case OutboxKind.later:
           await _backend.addLater(op.track);
       }

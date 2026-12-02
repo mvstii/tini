@@ -440,9 +440,14 @@ class Api {
 
   /// Oy silinmez; her çağrı yeni bir olaydır. `source`: kuyruk kartının kaynağı (kalite ölçümü).
   /// Döner: sunucunun `predicted` alanı (kullanıcının tahmini); yoksa/geçersizse null.
-  Future<int?> castVote(int track, int vote, {String? source}) async {
-    final body = await _send('POST', '/votes',
-        {'track': track, 'vote': vote, 'source': ?source});
+  Future<int?> castVote(int track, int vote,
+      {String? source, String? clientEventId}) async {
+    final body = await _send('POST', '/votes', {
+      'track': track,
+      'vote': vote,
+      'source': ?source,
+      'client_event_id': ?clientEventId,
+    });
     final p = body['predicted'];
     return p is int ? p : null;
   }
@@ -505,8 +510,9 @@ class Api {
   Future<void> deleteComment(int id) => _send('DELETE', '/comments/$id');
 
   /// Sola kaydırma: Unheard olayı yazar (silinmez; 3 sunumda oy gelmezse zayıf negatif olur).
-  Future<void> markUnheard(int track, {String? source}) =>
-      _send('POST', '/votes/unheard', {'track': track, 'source': ?source});
+  Future<void> markUnheard(int track, {String? source, String? clientEventId}) =>
+      _send('POST', '/votes/unheard',
+          {'track': track, 'source': ?source, 'client_event_id': ?clientEventId});
 
   /// Kullanıcının parçadaki güncel oyu (yoksa null); giden kutusu mutabakatı için.
   Future<int?> currentVote(int track) async {
@@ -841,11 +847,11 @@ class _ApiOutboxBackend implements OutboxBackend {
   _ApiOutboxBackend(this._api);
   final Api _api;
   @override
-  Future<int?> castVote(int track, int vote, {String? source}) =>
-      _api.castVote(track, vote, source: source);
+  Future<int?> castVote(int track, int vote, {String? source, String? clientEventId}) =>
+      _api.castVote(track, vote, source: source, clientEventId: clientEventId);
   @override
-  Future<void> markUnheard(int track, {String? source}) =>
-      _api.markUnheard(track, source: source);
+  Future<void> markUnheard(int track, {String? source, String? clientEventId}) =>
+      _api.markUnheard(track, source: source, clientEventId: clientEventId);
   @override
   Future<void> addLater(int track) => _api.addLater(track);
   @override

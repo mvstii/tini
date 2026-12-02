@@ -24,6 +24,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -272,7 +273,13 @@ class VoteEvent(Base):
     """Silinmeyen olay kaydı. Güncel oy = parçanın son olayı. UPDATE veritabanında engellidir."""
 
     __tablename__ = "vote_event"
-    __table_args__ = (CheckConstraint("vote BETWEEN 1 AND 6", name="vote_range"),)
+    __table_args__ = (
+        CheckConstraint("vote BETWEEN 1 AND 6", name="vote_range"),
+        Index(
+            "uq_vote_event_user_client_event", "user_id", "client_event_id", unique=True,
+            postgresql_where=text("client_event_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -281,6 +288,7 @@ class VoteEvent(Base):
     track_id: Mapped[int] = mapped_column(ForeignKey("track.id"), index=True)
     vote: Mapped[int] = mapped_column(SmallInteger)
     source: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    client_event_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now)
 
 
@@ -292,6 +300,10 @@ class UnheardEvent(Base):
         CheckConstraint(
             "state IN ('pooled','presented','awaiting','expired')", name="unheard_state"
         ),
+        Index(
+            "uq_unheard_event_user_client_event", "user_id", "client_event_id", unique=True,
+            postgresql_where=text("client_event_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -301,6 +313,7 @@ class UnheardEvent(Base):
     track_id: Mapped[int] = mapped_column(ForeignKey("track.id"), index=True)
     state: Mapped[str] = mapped_column(String(16))
     source: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    client_event_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now)
 
 

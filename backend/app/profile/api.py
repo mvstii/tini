@@ -3,10 +3,11 @@ import logging
 from datetime import UTC, datetime
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.catalog.tags import load_genre_pairs, load_genres
@@ -71,11 +72,56 @@ class VoteIn(BaseModel):
     track: int
     vote: int = Field(ge=1, le=6)
     source: str | None = Field(default=None, max_length=32)
+    client_event_id: str | None = Field(
+        default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
+    )
 
 
 class UnheardIn(BaseModel):
     track: int
     source: str | None = Field(default=None, max_length=32)
+    client_event_id: str | None = Field(
+        default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
+    )
+
+
+def _existing_vote(db: Session, user_id, client_event_id: str | None) -> VoteEvent | None:
+    if client_event_id is None:
+        return None
+    return db.scalar(
+        select(VoteEvent).where(
+            VoteEvent.user_id == user_id, VoteEvent.client_event_id == client_event_id
+        )
+    )
+
+
+def _existing_unheard(db: Session, user_id, client_event_id: str | None) -> UnheardEvent | None:
+    if client_event_id is None:
+        return None
+    return db.scalar(
+        select(UnheardEvent).where(
+            UnheardEvent.user_id == user_id, UnheardEvent.client_event_id == client_event_id
+        )
+    )
+
+
+def _vote_replay(ev: VoteEvent, cfg: ProfileSettings) -> dict:
+    return {
+        "id": ev.id, "track": ev.track_id, "vote": ev.vote, "predicted": None,
+        "prediction_algo_version": cfg.prediction_algo_version,
+    }
+
+
+def _unheard_body(db: Session, user_id, ev: UnheardEvent, cfg: ProfileSettings) -> dict:
+    status = next(
+        (s for s in unheard_statuses(db, user_id, cfg) if s.track_id == ev.track_id), None
+    )
+    return {
+        "id": ev.id,
+        "track": ev.track_id,
+        "state": status.state if status else ev.state,
+        "presentations": status.presentations if status else 0,
+    }
 
 
 def _events(db: Session, user_id) -> list[VoteEvt]:
@@ -101,6 +147,7 @@ def _presented(db: Session, user_id, track_id: int, gcfg: GraphSettings) -> bool
 @router.post("", status_code=201)
 def cast_vote(
     body: VoteIn,
+    response: Response,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
     gcfg: GraphSettings = Depends(get_graph_settings),
@@ -122,6 +169,10 @@ def cast_vote(
         )
     if owned is None and not _presented(db, user.id, body.track, gcfg):
         raise HTTPException(404, "Parça kütüphanede ya da listelerinde yok")
+    dup = _existing_vote(db, user.id, body.client_event_id)
+    if dup is not None:
+        response.status_code = 200
+        return _vote_replay(dup, cfg)
     predicted = None
     try:  # tahmin oy yazımından ÖNCE; hata oyu bozmaz (savepoint: DB hatası oturumu bozmaz)
         with db.begin_nested():
@@ -130,10 +181,19 @@ def cast_vote(
         log.exception("tahmin hesaplanamadı")
         predicted = None
     ev = VoteEvent(
-        user_id=user.id, track_id=body.track, vote=body.vote, source=_card_source(body.source)
+        user_id=user.id, track_id=body.track, vote=body.vote, source=_card_source(body.source),
+        client_event_id=body.client_event_id,
     )
     db.add(ev)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        dup = _existing_vote(db, user.id, body.client_event_id)
+        if dup is None:
+            raise
+        response.status_code = 200
+        return _vote_replay(dup, cfg)
     # Meta TTL ile silinebilir; oyun şarkı özeti oy anında kalıcılaşır (queue'dan bağımsız).
     meta = db.execute(
         select(UserTrackMeta.title, UserTrackMeta.artist_names).where(
@@ -154,6 +214,7 @@ def cast_vote(
 @router.post("/unheard", status_code=201)
 def mark_unheard(
     body: UnheardIn,
+    response: Response,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
     cfg: ProfileSettings = Depends(get_profile_settings),
@@ -174,6 +235,10 @@ def mark_unheard(
         )
     if owned is None and not _presented(db, user.id, body.track, gcfg):
         raise HTTPException(404, "Parça kütüphanede ya da listelerinde yok")
+    dup = _existing_unheard(db, user.id, body.client_event_id)
+    if dup is not None:
+        response.status_code = 200
+        return _unheard_body(db, user.id, dup, cfg)
     prior = db.scalar(
         select(func.count())
         .select_from(UnheardEvent)
@@ -181,19 +246,19 @@ def mark_unheard(
     )
     ev = UnheardEvent(
         user_id=user.id, track_id=body.track, state=next_state(prior),
-        source=_card_source(body.source),
+        source=_card_source(body.source), client_event_id=body.client_event_id,
     )
     db.add(ev)
-    db.commit()
-    status = next(
-        (s for s in unheard_statuses(db, user.id, cfg) if s.track_id == body.track), None
-    )
-    return {
-        "id": ev.id,
-        "track": ev.track_id,
-        "state": status.state if status else ev.state,
-        "presentations": status.presentations if status else 0,
-    }
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        dup = _existing_unheard(db, user.id, body.client_event_id)
+        if dup is None:
+            raise
+        response.status_code = 200
+        return _unheard_body(db, user.id, dup, cfg)
+    return _unheard_body(db, user.id, ev, cfg)
 
 
 @router.get("/queue")
