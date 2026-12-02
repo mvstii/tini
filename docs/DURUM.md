@@ -8,6 +8,12 @@ Son güncelleme: 2 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
 
+## Slot etiketleri ve liveRegion (2 Aralık 2026, dal `feat/ui-slot-etiket`)
+
+- Yalnız mobil. `TrackRow` gerekçe satırı "<slot etiketi> · <gerekçe>" gösterir; slot ayrımı artık yalnız renge dayanmaz. Etiket rengi koyu temada slot rengi, açık temada `t.muted` (açık zeminde parlak slot renkleri ~1.7:1). Liste başlık özeti (`N şarkı`, Keşif/Taze) `liveRegion` içinde.
+- Bilerek yapılmayanlar: `PredictionPill` `liveRegion` (uygulamada yalnız galeride kullanılıyor), `nav_components` rozeti.
+- `flutter analyze` temiz, `flutter test` 218 geçti; yalnız `test/ui/goldens/track_row.png` yeniden üretildi. Açık tema TrackRow golden'ı yok; başlık özetinin kaydırınca yeniden duyurulma ihtimali ve görsel kalabalık telefonda doğrulanmadı. `test/ui/failures/*.png` takipli artıkları bilerek değiştirilmedi.
+
 ## İskelet ve durum bileşenleri (2 Aralık 2026, dal `feat/ui-iskelet-durumlar`)
 
 - Yalnız mobil. `SkeletonList` eklendi; Daha Sonra/Beğeniler (`tracks_screen`) ve Keşfet yayın listesi ham spinner yerine iskelet gösterir. `tracks_screen` özel hata/boş yardımcıları kaldırıldı, ortak `StateNote` kullanılır. `StateNote` tema `bodyMedium` stilini kullanır ve `Semantics(liveRegion)` ile sarılıdır.

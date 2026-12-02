@@ -587,17 +587,26 @@ class _Header extends StatelessWidget {
           ),
           if (hasItems) ...[
             const SizedBox(height: 4),
-            Text(
-              TiniStrings.listForYou(n),
-              style: TiniTokens.secondary.copyWith(color: t.muted),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              [
-                if (explore > 0) '${TiniStrings.slotExplore} $explore',
-                if (freshCount > 0) '${TiniStrings.slotFresh} $freshCount',
-              ].join(' · '),
-              style: TiniTokens.caption.copyWith(color: t.muted2),
+            Semantics(
+              liveRegion: true,
+              container: true,
+              child: Column(
+                children: [
+                  Text(
+                    TiniStrings.listForYou(n),
+                    style: TiniTokens.secondary.copyWith(color: t.muted),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (explore > 0) '${TiniStrings.slotExplore} $explore',
+                      if (freshCount > 0)
+                        '${TiniStrings.slotFresh} $freshCount',
+                    ].join(' · '),
+                    style: TiniTokens.caption.copyWith(color: t.muted2),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 16),
             Row(
