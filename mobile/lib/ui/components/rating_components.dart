@@ -479,7 +479,7 @@ class RatingSwipeCardState extends State<RatingSwipeCard>
                         padding: const EdgeInsets.only(top: 4),
                         child: InkWell(
                           key: const ValueKey('discovery-badge'),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(TiniTokens.rCoverSmall),
                           onTap: () => showTiniInfoSheet(
                             context,
                             title: TiniStrings.discoveryInfoTitle,
@@ -672,7 +672,7 @@ class _SwipeOverlay extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: base.withValues(alpha: 0.35 + 0.5 * strength),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(TiniTokens.rXl),
         border: Border.all(color: style.border, width: 2),
       ),
       alignment: Alignment.center,

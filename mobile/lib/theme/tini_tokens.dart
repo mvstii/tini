@@ -156,8 +156,13 @@ class TiniTokens extends ThemeExtension<TiniTokens> {
   static const double reasonStripHeight = 4;
 
   // --- Yarıçaplar ---
+  static const double rXs = 6;
   static const double rCoverSmall = 8;
+  static const double rMd = 12;
+  static const double rChip = 14;
   static const double rCard = 16;
+  static const double rLg = 20;
+  static const double rXl = 24;
   static const double rHero = 22;
   static const double rVote = 26;
   static const double rSheet = 28;
@@ -190,6 +195,8 @@ class TiniTokens extends ThemeExtension<TiniTokens> {
   static final section = _inter(18, 800, display: true, spacing: -0.025, height: 1.2);
   static final cardTitle = _inter(16, 800, display: true, spacing: -0.025, height: 1.2);
   static final body = _inter(13.5, 400, height: 1.4);
+  static final bodyLarge = body.copyWith(fontSize: 16);
+  static final bodyLead = body.copyWith(fontSize: 15);
   static final bodyStrong = _inter(13.5, 600, height: 1.4);
   static final secondary = _inter(12, 500, height: 1.35);
   static final caption = _inter(11, 500, height: 1.3);

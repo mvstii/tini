@@ -279,7 +279,7 @@ class VoteDistributionChart extends StatelessWidget {
                           widthFactor: 1,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(TiniTokens.rCoverSmall),
                               color: TiniVote.gradient(i + 1) == null ? TiniVote.color(i + 1) : null,
                               gradient: TiniVote.gradient(i + 1),
                             ),

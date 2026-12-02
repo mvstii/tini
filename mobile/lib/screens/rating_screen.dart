@@ -631,7 +631,7 @@ class _ProfileBand extends StatelessWidget {
       padding: const EdgeInsets.only(left: 12, right: 6),
       decoration: BoxDecoration(
         color: c.card,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(TiniTokens.rMd),
         border: Border.all(color: c.primary.withValues(alpha: 0.4)),
       ),
       child: Row(
@@ -707,7 +707,7 @@ class _SkeletonCard extends StatelessWidget {
                   child: Container(
                     decoration: BoxDecoration(
                       color: bar,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(TiniTokens.rCard),
                     ),
                   ),
                 ),
