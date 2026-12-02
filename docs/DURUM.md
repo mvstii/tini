@@ -8,13 +8,20 @@ Son güncelleme: 2 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
 
+## Olay idempotency'si (2 Aralık 2026, dal `feat/vote-idempotency`)
+
+- `vote_event` ve `unheard_event`'e nullable `client_event_id` ve kısmi benzersiz indeks `(user_id, client_event_id) WHERE client_event_id IS NOT NULL` (göç `0025`, eklemeli, geri alınabilir). `POST /votes` ve `/votes/unheard` isteğe bağlı `client_event_id` alır; aynı kimlik tekrar gelirse yeni olay yazılmaz, mevcut olay 200 ile döner (tahmin, şarkı özeti, genişletme, yenileme tekrar çalışmaz). Eşzamanlı yarışta commit'te `IntegrityError` → rollback → mevcut olayı oku → 200. Olay yine silinmez/güncellenmez (karar 6).
+- Mobil: outbox op kimliği (kalıcı, `<µs>-<sayaç>`) `client_event_id` olarak gider; zaman aşımı sonrası yeniden gönderimde aynı kimlik. Eski sunucu bilinmeyen alanı yok sayar, eski uygulama kimlik göndermez; iki yönlü uyumlu.
+- Bilinen sınırlar: aynı kimlikle farklı parça/oy gelirse eski olay sessizce döner (yük karşılaştırılmaz; istemci kimliği op başına bir kez üretir). Tekrar yanıtındaki unheard `state/presentations` o anki durumu yansıtır. Yarış testi gerçek iki bağlantıyla değil, ön kontrol körlenerek simüle edilir. **Göç numarası `0025` #124 ile çakışıyor:** hangisi sonra birleşirse `0026`ya taşınmalı.
+- Backend 581 test (yerel `tini-test-pg`, boş `tini_idem` DB'si), mobil analyze temiz + 219 test geçti. Canlı Neon'a göç birleşmeyle (Render açılışı) çalışır; geliştirici onayı bekler.
+
 ## Geçmiş oyların başlık/kapağı (2 Aralık 2026, dal `fix/gecmis-meta-yenile`)
 
 - Belirti: profil ekranında geçmiş oylar numara olarak, kapaksız görünüyordu. Neden: `GET /votes/history` yalnızca `user_track_meta`'yı birleştiriyordu; Spotify metadata'sı TTL (24 sa) dolunca silinir (`meta_purge`), eski oyların başlığı kalmıyordu. `/later` ve `/likes` zaten `track_cards` ile servisten yeniliyordu.
 - Düzeltme: `history` artık `track_cards` kullanır; süresi dolmuş/silinmiş meta bağlı servisten ISRC ile yenilenip TTL'li önbelleğe yazılır (istek başına en çok 30 çağrı, kalanı sonraki istekte; servis bağlı değilse başlık null). Veri saklama kuralı değişmedi. Test: silinmiş + süresi dolmuş + taze meta; düzeltme olmadan başarısız olduğu doğrulandı. Backend 574 test, ruff temiz.
 - Sınır: 30'dan çok eksik meta olan sayfa birkaç istekte tamamlanır; servis bağlı değilken (ör. Spotify imzası/yetkisi düşmüşken) numaralar sürer. Mobil tarafta değişiklik yok.
 
-, dal `feat/ui-slot-etiket`)
+## Slot etiketleri ve liveRegion (2 Aralık 2026, dal `feat/ui-slot-etiket`)
 
 - Yalnız mobil. `TrackRow` gerekçe satırı "<slot etiketi> · <gerekçe>" gösterir; slot ayrımı artık yalnız renge dayanmaz. Etiket rengi koyu temada slot rengi, açık temada `t.muted` (açık zeminde parlak slot renkleri ~1.7:1). Liste başlık özeti (`N şarkı`, Keşif/Taze) `liveRegion` içinde.
 - Bilerek yapılmayanlar: `PredictionPill` `liveRegion` (uygulamada yalnız galeride kullanılıyor), `nav_components` rozeti.

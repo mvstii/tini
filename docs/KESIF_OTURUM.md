@@ -6,6 +6,7 @@ Son güncelleme: 2026-11-29 akşam (`main` = `origin/main` = `bb04322`; ayrınt�
 
 ## Aktif durum
 
+- **2 Aralık 2026 (idempotency).** #136 slot etiketleri main'de (`72695e4`). Dal `feat/vote-idempotency`: backend `client_event_id` + göç `0025` + 7 test, mobil outbox op kimliğini gönderir; reviewer-guard kritik bulgu yok. Birleşme canlı göçü çalıştırır, onay bekler; `0025` #124 ile çakışıyor. Geliştirici (2 Aralık): kodlanabilir her iş bitince en sonda yeni APK/IPA ile telefonda deneyecek. Sıradaki: Last.fm spike (Neon salt okunur), `evaluate` (Neon salt okunur), boşluk token'ları, sonra APK/IPA.
 - **2 Aralık 2026 (geçmiş başlıkları).** Dal `fix/gecmis-meta-yenile` (main'den, yalnız backend): `GET /votes/history` TTL ile silinen başlık/kapağı `track_cards` ile servisten yeniler; geliştirici profilde numara/kapaksız şikâyeti bildirdi. #137 (idempotency) ayrı, açık.
 - **2 Aralık 2026 (slot etiketleri).** #135 iskelet/durumlar main'de (`323d2ba`). Dal `feat/ui-slot-etiket` (yalnız mobil): `TrackRow` görünür slot etiketi, liste başlık özeti `liveRegion`; analyze temiz, 218 test geçti. Tasarım paketleri bitti sayılır (token, iskelet/durum, slot etiketi); boşluk token'ları ayrı iş. Onay bekleyenler değişmedi (şemalı idempotency, Last.fm spike, Neon `evaluate`); telefon denemesi bekliyor.
 

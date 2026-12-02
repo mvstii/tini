@@ -355,7 +355,13 @@ void main() {
         await tester.drag(find.text('Beta'), const Offset(-600, 0));
         await tester.pumpAndSettle();
 
-        expect(f.bodies, [
+        // Her gönderim kalıcı, benzersiz bir client_event_id taşır (idempotency).
+        final ids = [for (final m in f.bodies) m['client_event_id']];
+        expect(ids.every((i) => i is String && i.isNotEmpty), isTrue);
+        expect(ids.toSet().length, 2);
+        expect([
+          for (final m in f.bodies) {...m}..remove('client_event_id'),
+        ], [
           {'track': 1, 'vote': 5, 'source': 'probe'},
           {'track': 2, 'source': 'library'},
         ]);

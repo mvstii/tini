@@ -36,20 +36,23 @@ class FakeBackend implements OutboxBackend {
   final List<Object> errors = []; // sıradaki çağrılar için atılacak hatalar
   final Map<int, int?> current = {};
   int currentCalls = 0;
+  final List<String?> eventIds = []; // her gönderimin client_event_id'si
 
   void _maybeThrow() {
     if (errors.isNotEmpty) throw errors.removeAt(0);
   }
 
   @override
-  Future<int?> castVote(int track, int vote, {String? source}) async {
+  Future<int?> castVote(int track, int vote, {String? source, String? clientEventId}) async {
+    eventIds.add(clientEventId);
     _maybeThrow();
     sent.add('v$track:$vote');
     return 3;
   }
 
   @override
-  Future<void> markUnheard(int track, {String? source}) async {
+  Future<void> markUnheard(int track, {String? source, String? clientEventId}) async {
+    eventIds.add(clientEventId);
     _maybeThrow();
     sent.add('u$track');
   }
@@ -339,6 +342,24 @@ void main() {
     expect(b.sent, ['v7:6']);
   });
 
+  test('client_event_id: zaman aşımı sonrası yeniden gönderimde aynı kimlik, ops arasında farklı', () async {
+    final s = FakeStore();
+    final b = FakeBackend()..errors.add(ApiException(0, 't', kind: ApiFailure.timeout));
+    final o = make(s, b);
+    o.add(OutboxKind.unheard, 1);
+    o.add(OutboxKind.unheard, 2);
+    await o.resume();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(b.sent, ['u1', 'u2']);
+    expect(b.eventIds.length, 3); // u1 (zaman aşımı) + u1 (tekrar) + u2
+    expect(b.eventIds[0], isNotNull);
+    expect(b.eventIds[0], b.eventIds[1]); // tekrar = aynı olay
+    expect(b.eventIds[2], isNot(b.eventIds[0]));
+    for (final id in b.eventIds) {
+      expect(RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id!), isTrue);
+    }
+  });
+
   test('eşzamanlı 50 add kayıpsız ve sıralı gider', () async {
     final s = FakeStore(), b = FakeBackend()..errors.add(offline());
     final o = make(s, b);
@@ -438,14 +459,14 @@ class _SlowBackend implements OutboxBackend {
   final Future<void> gate;
   int calls = 0;
   @override
-  Future<int?> castVote(int track, int vote, {String? source}) async {
+  Future<int?> castVote(int track, int vote, {String? source, String? clientEventId}) async {
     calls++;
     await gate;
     return null;
   }
 
   @override
-  Future<void> markUnheard(int track, {String? source}) async {}
+  Future<void> markUnheard(int track, {String? source, String? clientEventId}) async {}
   @override
   Future<void> addLater(int track) async {}
   @override
