@@ -79,7 +79,7 @@ class _IntroScreenState extends State<IntroScreen> {
                       Text(
                         pages[i].$2,
                         textAlign: TextAlign.center,
-                        style: TiniTokens.body.copyWith(color: t.muted, fontSize: 15),
+                        style: TiniTokens.bodyLead.copyWith(color: t.muted),
                       ),
                     ],
                   ),

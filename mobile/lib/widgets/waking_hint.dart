@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../theme/cosmic_colors.dart';
+import '../theme/tini_tokens.dart';
 
 /// Sunucu soğuk başlangıçtayken (istek uzun sürerse) üstte kısa bir bilgi şeridi.
 class WakingHint extends StatelessWidget {
@@ -29,7 +30,7 @@ class WakingHint extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   color: c.card,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(TiniTokens.rChip),
                   border: Border.all(color: c.primary.withValues(alpha: 0.4)),
                 ),
                 child: Text(

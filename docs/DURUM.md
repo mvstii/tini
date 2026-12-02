@@ -1,12 +1,18 @@
 # Tını — Güncel Durum
 
-Son güncelleme: 13 Kasım 2026 · Her aşama (PR) sonrasında güncellenir.
+Son güncelleme: 2 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 
 ## Özet
 
 - **Faz:** Faz 0–5 tamamlandı (Faz 5 kapısı 1 Kasım 2026). Faz 6 kapısı gevşetilerek kapatıldı (2 Kasım 2026, `v0.1.0-mvp`; ayrıntı S5/S6). Sıradaki: Faz 7 (genel UI incelemesi, hesap silme, Apple/Google girişi, gizlilik/KVKK, mağaza; öncesinde Last.fm ticari izni). Faz 6 planı `docs/FAZ6_PLAN.md` (onaylandı 2 Kasım 2026; ücretli hiçbir şey yayın öncesine kadar yapılmaz: barındırma = makine + ücretsiz ngrok tüneli, testçiler Android/APK). Açık kalemler: sanatçı etiketleri, Last.fm izin e-postası (senin işin), Deezer/Apple MusicKit doğrulaması (Faz 7 öncesi).
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
+
+## Token birleştirme (2 Aralık 2026, dal `refactor/token-birlestirme`)
+
+- Yalnız mobil, görsel değişim sıfır. `TiniShape` kaldırıldı; yarıçap ve yazı boyu tek kaynak `TiniTokens`: yeni `rXs` 6, `rMd` 12, `rChip` 14, `rLg` 20, `rXl` 24, `bodyLarge` 16, `bodyLead` 15. Gömülü `BorderRadius.circular(n)` ve `fontSize` değerleri tokena bağlandı (1 ve 2 px ince detaylar istisna).
+- `test/token_scan_test.dart`: `lib/` (theme/ hariç) içinde gömülü yarıçap/yazı boyu kalırsa test düşer.
+- `flutter analyze` temiz, `flutter test` 214 geçti (Flutter 3.47.9, `C:\devlutter`); golden testleri yerelde geçti. Telefonda doğrulanmadı. Boşluk (EdgeInsets/SizedBox) token birleştirmesi ayrı iş, ölçülmedi.
 
 ## Açılış doğrulaması ve Dockerfile (23 Kasım 2026, dal `fix/acilis-dogrulama`)
 

@@ -163,7 +163,7 @@ class _TiniAppState extends State<TiniApp> with WidgetsBindingObserver {
           color: c.card,
           elevation: 0,
           margin: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TiniShape.card)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TiniTokens.rMd)),
         ),
         dividerTheme: DividerThemeData(color: c.highlight.withValues(alpha: 0.5), space: 1),
         extensions: [c, b == Brightness.dark ? TiniTokens.dark : TiniTokens.light],

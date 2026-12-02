@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../strings.dart';
 import '../theme/cosmic_colors.dart';
+import '../theme/tini_tokens.dart';
 import '../widgets/like_button.dart';
 import '../widgets/preview_button.dart';
 import '../widgets/studio.dart';
@@ -22,7 +23,7 @@ class _Thumb extends StatelessWidget {
     final fallback = Container(
         width: 48, height: 48, color: c.card, child: const Icon(Icons.music_note_rounded));
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(TiniTokens.rCoverSmall),
       child: url == null
           ? fallback
           : Image.network(url!,

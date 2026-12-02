@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import '../strings.dart';
 import '../theme/cosmic_colors.dart';
 import '../theme/tini_tokens.dart';
-import '../theme/tokens.dart';
 
 /// Tüm ekranların arkasındaki galaksi zemini: simsiyah-mor taban, iki nebula ışığı ve sabit bir
 /// yıldız tozu katmanı (tek `CustomPaint`, animasyonsuz; `BackdropFilter` yok, bu yüzden ucuz).
@@ -86,7 +85,7 @@ class StudioSurface extends StatelessWidget {
   const StudioSurface({
     super.key,
     required this.child,
-    this.radius = TiniShape.card + 4,
+    this.radius = TiniTokens.rMd + 4,
     this.padding = EdgeInsets.zero,
     this.fill,
     this.edge,
@@ -313,7 +312,7 @@ class _StudioButtonState extends State<StudioButton> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final enabled = widget.onPressed != null && !widget.busy;
     final lit = enabled && (_down || _hover);
-    final radius = BorderRadius.circular(widget.dense ? 12 : 16);
+    final radius = BorderRadius.circular(widget.dense ? TiniTokens.rMd : TiniTokens.rCard);
     final gradient = [
       scheme.primary,
       Color.lerp(scheme.primary, TiniTokens.pink, 0.35)!,
@@ -469,7 +468,7 @@ class SkeletonCard extends StatelessWidget {
           width: w,
           height: h,
           decoration: BoxDecoration(
-              color: base.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(6)),
+              color: base.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(TiniTokens.rXs)),
         );
     return Breathing(
       child: StudioSurface(
@@ -481,7 +480,7 @@ class SkeletonCard extends StatelessWidget {
               width: 56,
               height: 56,
               decoration: BoxDecoration(
-                  color: base.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(12)),
+                  color: base.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(TiniTokens.rMd)),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -660,7 +659,7 @@ class _StudioLinkPillState extends State<StudioLinkPill> {
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(TiniTokens.rLg),
           color: dark ? tok.raised : tok.card,
           border: Border.all(color: widget.accent.withValues(alpha: lit ? 0.85 : 0.45)),
           boxShadow: [
@@ -674,7 +673,7 @@ class _StudioLinkPillState extends State<StudioLinkPill> {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(TiniTokens.rLg),
             onTap: widget.onPressed,
             onHover: (v) => setState(() => _hover = v),
             onHighlightChanged: (v) => setState(() => _down = v),
