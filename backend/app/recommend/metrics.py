@@ -54,6 +54,8 @@ class Report:
     overall: SlotStat = field(default_factory=SlotStat)
     rank_corr: float | None = None  # skor <-> sonraki oy (Spearman)
     rank_corr_n: int = 0
+    # slot -> (Spearman, n, ortalama skor): karışım etkisini (Simpson) ayırmak için slot içi
+    slot_corr: dict[str, tuple[float | None, int, float]] = field(default_factory=dict)
     unheard_pooled: int = 0
     unheard_voted: int = 0
     unheard_good: int = 0
@@ -109,6 +111,7 @@ def evaluate_items(
     rep = Report()
     scores: list[float] = []
     last_votes: list[float] = []
+    by_slot: dict[str, tuple[list[float], list[float]]] = {}
     for it in items:
         stat = rep.slots.setdefault(it.slot, SlotStat())
         for s in (stat, rep.overall):
@@ -126,8 +129,13 @@ def evaluate_items(
         if it.slot != "fresh":  # albüm kartı skoru PPR skoru değil, yenilik çarpanlıdır
             scores.append(it.score)
             last_votes.append(float(last))
+            xs, ys = by_slot.setdefault(it.slot, ([], []))
+            xs.append(it.score)
+            ys.append(float(last))
     rep.rank_corr = spearman(scores, last_votes)
     rep.rank_corr_n = len(scores)
+    for slot, (xs, ys) in by_slot.items():
+        rep.slot_corr[slot] = (spearman(xs, ys), len(xs), sum(xs) / len(xs))
     return rep
 
 
@@ -254,6 +262,13 @@ def format_report(rep: Report, min_sample: int) -> list[str]:
     corr_warn = " (yetersiz veri)" if rep.rank_corr_n < min_sample else ""
     corr = "—" if rep.rank_corr is None else f"{rep.rank_corr:+.2f}"
     lines.append(f"Skor ↔ sonraki oy sıra korelasyonu: {corr} (n={rep.rank_corr_n}){corr_warn}")
+    for name in ("familiar", "unheard", "explore", "far"):
+        if name not in rep.slot_corr:
+            continue
+        rho, n, mean = rep.slot_corr[name]
+        txt = "—" if rho is None else f"{rho:+.2f}"
+        warn_s = " (yetersiz veri)" if n < min_sample else ""
+        lines.append(f"  {name:<9} slot içi ρ {txt} (n={n}), ortalama skor {mean:.3f}{warn_s}")
     lines.append(
         f"Gerekçe itiraz oranı: {_pct(rep.objection_rate)} ({o.objected}/{o.presented})"
     )

@@ -73,6 +73,27 @@ def test_rank_corr_excludes_fresh_slot():
     assert rep.slots["fresh"].good == 1  # sanatçıya sonradan Good+ yine sayılır
 
 
+def test_slot_corr_separates_simpson_mix():
+    # Slot içinde skor oyla artıyor (+1), ama yüksek skorlu slot düşük oy alıyor: genel ρ negatif.
+    items = [item(i, i, "familiar", score=0.8 + i / 100) for i in (1, 2, 3)]
+    items += [item(i, i, "explore", score=0.1 + i / 100) for i in (4, 5, 6)]
+    votes = [ArtistVote(i, i, i, LATER) for i in range(1, 7)]
+    rep = evaluate_items(items, votes, set())
+    assert rep.rank_corr is not None and rep.rank_corr < 0
+    assert rep.slot_corr["familiar"][0] == 1.0 and rep.slot_corr["explore"][0] == 1.0
+    assert rep.slot_corr["familiar"][1] == 3 and rep.slot_corr["familiar"][2] > 0.8
+    text = "\n".join(format_report(rep, min_sample=1))
+    assert "slot içi ρ +1.00" in text
+
+
+def test_slot_corr_excludes_fresh():
+    items = [item(1, 1, "fresh", score=0.5)]
+    items += [item(i, i, score=s) for i, s in ((2, 0.9), (3, 0.5), (4, 0.1))]
+    votes = [ArtistVote(i, i, v, LATER) for i, v in ((1, 6), (2, 6), (3, 4), (4, 2))]
+    rep = evaluate_items(items, votes, set())
+    assert "fresh" not in rep.slot_corr and rep.slot_corr["explore"][1] == 3
+
+
 def test_unheard_counts_only_votes_after_first_pooled():
     pool = [PoolEvent(1, "pooled", T0), PoolEvent(1, "presented", LATER),
             PoolEvent(2, "pooled", T0), PoolEvent(3, "pooled", T0), PoolEvent(4, "presented", T0)]
