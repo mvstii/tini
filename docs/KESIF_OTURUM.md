@@ -6,6 +6,7 @@ Son güncelleme: 2026-11-29 akşam (`main` = `origin/main` = `bb04322`; ayrınt�
 
 ## Aktif durum
 
+- **2 Aralık 2026 (geçmiş başlıkları).** Dal `fix/gecmis-meta-yenile` (main'den, yalnız backend): `GET /votes/history` TTL ile silinen başlık/kapağı `track_cards` ile servisten yeniler; geliştirici profilde numara/kapaksız şikâyeti bildirdi. #137 (idempotency) ayrı, açık.
 - **2 Aralık 2026 (slot etiketleri).** #135 iskelet/durumlar main'de (`323d2ba`). Dal `feat/ui-slot-etiket` (yalnız mobil): `TrackRow` görünür slot etiketi, liste başlık özeti `liveRegion`; analyze temiz, 218 test geçti. Tasarım paketleri bitti sayılır (token, iskelet/durum, slot etiketi); boşluk token'ları ayrı iş. Onay bekleyenler değişmedi (şemalı idempotency, Last.fm spike, Neon `evaluate`); telefon denemesi bekliyor.
 
 - **2 Aralık 2026 (iskelet + durumlar).** #134 token birleştirme main'de (`ae39ee8`). Dal `feat/ui-iskelet-durumlar` (yalnız mobil): `SkeletonList`, `tracks_screen` ortak `StateNote`, `StateNote` tema stili + `liveRegion`; analyze temiz, 217 test geçti. Sıradaki tasarım paketi: slot etiketleri + `liveRegion`; boşluk token'ları ayrı. Onay bekleyenler değişmedi (şemalı idempotency, Last.fm spike, Neon `evaluate`).

@@ -415,3 +415,43 @@ def test_queue_sends_server_timing_and_logs_stages(client, db, caplog):
     entry = json.loads(caplog.records[-1].getMessage())
     assert list(entry["stages"]) == ["candidates", "uncertainty", "rank", "suggest"]
     assert all(isinstance(v, float) for v in entry["stages"].values())
+
+
+def test_history_refreshes_purged_and_expired_meta_from_service(client, db, monkeypatch):
+    """TTL dolunca silinen/geçersiz meta, geçmişte numara olarak kalmamalı: servisten yenilenir."""
+    from app.adapters.base import TrackCard
+
+    h = register(client, "q2r@example.com")
+    a = mk_artist(db, "QHR")
+    purged = lib_track(db, "q2r@example.com", "ZZQ000000031", a, "Silinmis")
+    expired = lib_track(db, "q2r@example.com", "ZZQ000000032", a, "Eski")
+    fresh = lib_track(db, "q2r@example.com", "ZZQ000000033", a, "Taze")
+    for t in (purged, expired, fresh):
+        client.post("/votes", json={"track": t.id, "vote": 4}, headers=h)
+    uid = db.scalar(select(User.id).where(User.email == "q2r@example.com"))
+    metas = {
+        m.track_id: m
+        for m in db.scalars(select(UserTrackMeta).where(UserTrackMeta.user_id == uid))
+    }
+    db.delete(metas[purged.id])  # temizleme işi silmiş
+    metas[expired.id].expires_at = datetime.now(UTC) - timedelta(hours=2)  # süresi dolmuş
+    db.flush()
+
+    calls = []
+
+    class FakeSvc:
+        def find_card(self, isrc, artist):
+            calls.append(isrc)
+            return TrackCard(title=f"Yeni {isrc[-2:]}", artist_names=("Sanatci",),
+                             image_url="http://img/new.jpg")
+
+    monkeypatch.setattr("app.tracks.connected_adapter", lambda db_, user, http: FakeSvc())
+    items = {i["track"]: i for i in client.get("/votes/history", headers=h).json()["items"]}
+    assert items[purged.id]["title"] == "Yeni 31" and items[purged.id]["image"]
+    assert items[expired.id]["title"] == "Yeni 32"
+    assert items[fresh.id]["title"] == "Taze"  # tazesi için servis çağrılmaz
+    assert sorted(calls) == ["ZZQ000000031", "ZZQ000000032"]
+    # Yenilenen kayıt önbelleğe yazıldı: ikinci istek servise gitmez.
+    calls.clear()
+    client.get("/votes/history", headers=h)
+    assert calls == []
