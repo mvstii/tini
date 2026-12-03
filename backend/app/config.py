@@ -301,6 +301,8 @@ class RecommendSettings(BaseSettings):
     reason_count: int = 3
     list_algo_version: str = "list-5"
     list_size: int = 20
+    # İşletim sınırı (algoritma değil): sıradaki liste isteği en çok bu kadar bekler, sonra 503.
+    list_lock_wait_seconds: float = 20.0
     mmr_lambda: float = 0.6  # 1 = yalnız alaka, 0 = yalnız çeşitlilik
     # Slot dağılımı (Faz 5 S3): Thompson sampling
     slot_prior_shares: dict[str, float] = {"familiar": 0.4, "unheard": 0.35, "explore": 0.25}

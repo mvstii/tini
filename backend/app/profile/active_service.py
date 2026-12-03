@@ -19,7 +19,8 @@ UNSET: Any = object()  # "ön yüklenmedi" işareti (None geçerli bir değerdir
 # PPR skorları saf bir türevdir (matris + profil gövdesi + ayarlar); profil anlık görüntüsü ve
 # matris değişmedikçe yeniden hesaplanmaz. Süreç içi, kullanıcı başına tek kayıt, sınırlı boyut.
 _SCORE_CACHE_USERS = 8
-_score_lock = threading.Lock()
+_score_lock = threading.Lock()  # yalnız önbellek erişimi (kısa)
+_compute_lock = threading.Lock()  # tek-uçuş hesap; önbellek isabeti bunu beklemez
 _score_cache: OrderedDict[Any, tuple[tuple, GraphMatrix, RecommendSettings, list[float], dict]] = (
     OrderedDict()
 )
@@ -35,19 +36,30 @@ def _cached_scores(
 ) -> tuple[list[float], dict[int, float]]:
     """(sıralı skorlar, sanatçı → skor). Anahtar: profil anlık görüntüsü, matris, ayarlar."""
     key = (row.id, row.version, row.created_at)
-    with _score_lock:
-        hit = _score_cache.get(row.user_id)
-        if hit is not None and hit[0] == key and hit[1] is gm and hit[2] == rcfg:
+    if (hit := _lookup_scores(row.user_id, key, gm, rcfg)) is not None:
+        return hit
+    with _compute_lock:
+        if (hit := _lookup_scores(row.user_id, key, gm, rcfg)) is not None:
+            return hit  # beklerken başka istek hesapladı
+        scores = artist_scores(gm, row.body, rcfg)
+        ref = sorted(scores.values())
+        with _score_lock:
+            _score_cache[row.user_id] = (key, gm, rcfg, ref, scores)
             _score_cache.move_to_end(row.user_id)
-            return hit[3], hit[4]
-    scores = artist_scores(gm, row.body, rcfg)
-    ref = sorted(scores.values())
-    with _score_lock:
-        _score_cache[row.user_id] = (key, gm, rcfg, ref, scores)
-        _score_cache.move_to_end(row.user_id)
-        while len(_score_cache) > _SCORE_CACHE_USERS:
-            _score_cache.popitem(last=False)
+            while len(_score_cache) > _SCORE_CACHE_USERS:
+                _score_cache.popitem(last=False)
     return ref, scores
+
+
+def _lookup_scores(
+    user_id, key: tuple, gm: GraphMatrix, rcfg: RecommendSettings
+) -> tuple[list[float], dict[int, float]] | None:
+    with _score_lock:
+        hit = _score_cache.get(user_id)
+        if hit is None or hit[0] != key or hit[1] is not gm or hit[2] != rcfg:
+            return None
+        _score_cache.move_to_end(user_id)
+        return hit[3], hit[4]
 
 
 def artist_uncertainties(

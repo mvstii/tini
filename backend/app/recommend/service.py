@@ -1,6 +1,7 @@
 """Öneri veritabanı katmanı: son profil -> adaylar -> MMR listesi -> kalıcı liste."""
 import math
 import random
+import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -45,6 +46,15 @@ class NoGraph(Exception):
 
 class NoReleases(Exception):
     pass
+
+
+class ListBusy(Exception):
+    """Başka bir liste üretimi `list_lock_wait_seconds` içinde bitmedi."""
+
+
+# Liste üretimi yoğun yayılım dizisini (düğüm × tohum) sonuna kadar tutar; eşzamanlı üretimler
+# bellekte üst üste binmesin diye süreçte sırayla koşar (Render 512 MB).
+_list_lock = threading.Lock()
 
 
 @dataclass
@@ -210,6 +220,24 @@ def split_slots(
 def generate_list(
     db: Session, user_id, now: datetime, cfg: RecommendSettings, pcfg: ProfileSettings,
     gcfg: GraphSettings, nonce: int = 0,
+) -> GeneratedList:
+    """Süreçte aynı anda tek liste üretilir; ayrıntı `_generate_list`.
+
+    Sıra beklenecekse önce commit edilir (bekleyen istek havuz bağlantısı tutmasın) ve bekleme
+    sınırlıdır; süre dolarsa `ListBusy`."""
+    if not _list_lock.acquire(blocking=False):
+        db.commit()
+        if not _list_lock.acquire(timeout=cfg.list_lock_wait_seconds):
+            raise ListBusy
+    try:
+        return _generate_list(db, user_id, now, cfg, pcfg, gcfg, nonce)
+    finally:
+        _list_lock.release()
+
+
+def _generate_list(
+    db: Session, user_id, now: datetime, cfg: RecommendSettings, pcfg: ProfileSettings,
+    gcfg: GraphSettings, nonce: int,
 ) -> GeneratedList:
     """`nonce` (list-6): "Yeniden üret" sayacı. 0 iken liste yalnız profile bağlıdır; > 0 iken
     slot içi seçim (profil sürümü, nonce) tohumuyla sarsılır. Aynı girdi + nonce = aynı liste."""

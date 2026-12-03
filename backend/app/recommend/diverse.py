@@ -5,6 +5,7 @@ değildir. Uzak yuva, kullanıcının en çok sevdiği topluluklar dışından, 
 skorlu adayı sırayla seçer. Tavan, hiçbir topluluğun listede `max_share`'den fazla yer almasını
 engeller; taşan öğelerin yerine sıradaki adaylar gelir.
 """
+import threading
 from collections import Counter
 from collections.abc import Iterable
 
@@ -105,26 +106,33 @@ def cap_share(
 
 
 _cache: dict[tuple[int, int, int], dict[int, int]] = {}
+_compute_lock = threading.Lock()  # tek-uçuş: eşzamanlı istekler SVD+KMeans'i bir kez koşturur
 
 
 def cached_labels(gm: GraphMatrix, graph_version: int, k: int, seed: int) -> dict[int, int]:
     key = (graph_version, k, seed)
-    if key not in _cache:
-        from app.config import get_graph_settings
+    # Okumalar tek adımda: başka iş parçacığının eski anahtarı atması KeyError üretemez.
+    if (hit := _cache.get(key)) is not None:
+        return hit
+    from app.config import get_graph_settings
 
-        if _cache and get_graph_settings().swr_enabled:
-            from app.jobs.worker import get_worker
+    if (stale := list(_cache.values())) and get_graph_settings().swr_enabled:
+        from app.jobs.worker import get_worker
 
-            get_worker().submit(("labels", key), _compute_labels, gm, key)
-            return next(iter(_cache.values()))  # etiketler artist_id anahtarlı: eski sürüm güvenli
-        _compute_labels(gm, key)
-    return _cache[key]
+        get_worker().submit(("labels", key), _compute_labels, gm, key)
+        return stale[0]  # etiketler artist_id anahtarlı: eski sürüm güvenli
+    with _compute_lock:
+        if (hit := _cache.get(key)) is not None:
+            return hit
+        return _compute_labels(gm, key)
 
 
-def _compute_labels(gm: GraphMatrix, key: tuple[int, int, int]) -> None:
+def _compute_labels(gm: GraphMatrix, key: tuple[int, int, int]) -> dict[int, int]:
     labels = community_labels(gm, key[1], key[2])
-    _cache.clear()  # yalnız güncel sürüm tutulur
-    _cache[key] = labels
+    _cache[key] = labels  # önce yaz, sonra eskileri at: önbellek hiç boş görünmez
+    for old in [k for k in list(_cache) if k != key]:  # yalnız güncel sürüm tutulur
+        _cache.pop(old, None)
+    return labels
 
 
 

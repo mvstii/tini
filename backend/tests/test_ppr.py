@@ -141,3 +141,35 @@ def test_shared_propagation_is_reused_and_gives_same_result(monkeypatch):
     monkeypatch.setattr(ppr, "propagate", boom)
     assert explain(gm, prof, {10}, CFG, prop) == want_explain
     assert score_candidates(gm, prof, set(), CFG, prop) == want_cands
+
+
+# pozitif+negatif tohum, sert kaçınma, aynı sanatçının hem pozitif hem negatif tohum olması
+SCORE_EDGES = EDGES + [(3, 11, 0.2), (3, 30, 0.9), (10, 40, 0.5), (40, 41, 0.7)]
+
+
+@pytest.mark.parametrize("prof", [
+    profile([(1, 0.7), (2, 0.35)], anchors=[2]),
+    profile([(1, 0.7), (2, 0.35)], avoid=[(3, 0.6, False), (40, 1.0, True)]),
+    profile([(1, 0.7), (3, 0.9)], avoid=[(3, 0.6, False)]),
+    profile([(1, 0.7), (999, 0.5)], avoid=[(1, 1.0, True), (20, 0.4, False)]),
+])
+def test_artist_scores_matches_dense_propagation_without_calling_it(monkeypatch, prof):
+    cfg = RecommendSettings(_env_file=None, novelty_gamma=0.4)
+    gm = graph(SCORE_EDGES)
+    prop = ppr.propagate(gm, prof, cfg)
+    want = {int(gm.node_ids[i]): float(prop.final[i]) for i in np.flatnonzero(prop.final != 0)}
+
+    def boom(*a, **k):
+        raise AssertionError("artist_scores yoğun yayılım yapmamalı")
+
+    monkeypatch.setattr(ppr, "propagate", boom)
+    got = ppr.artist_scores(gm, prof, cfg)
+    assert got.keys() == want.keys()
+    assert got == pytest.approx(want, rel=1e-5)
+
+
+@pytest.mark.parametrize("prof", [
+    profile(avoid=[(3, 0.6, False)]), profile([(999, 0.7)]), profile(),
+])
+def test_artist_scores_without_positive_seed_is_empty(prof):
+    assert ppr.artist_scores(graph(SCORE_EDGES), prof, CFG) == {}
