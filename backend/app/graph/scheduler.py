@@ -7,8 +7,10 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
 
-from app.config import get_graph_settings
+from app.config import GraphSettings, get_graph_settings
+from app.db import get_session_factory
 from app.graph.auto import run_round
+from app.graph.service import get_matrix
 from app.jobs.worker import get_worker, idle_seconds
 
 log = logging.getLogger("tini.graph.auto")
@@ -33,10 +35,21 @@ async def _loop(delay: float, interval: float) -> None:
         await asyncio.sleep(interval)
 
 
+def warm_matrix(cfg: GraphSettings) -> None:
+    """İlk istek soğuk matris kurulumunu beklemesin diye açılışta (işçide) ısıtır."""
+    try:
+        with get_session_factory()() as db:
+            get_matrix(db, cfg)
+    except Exception:  # ısıtma isteğe bağlı: açılışı etkilemez
+        log.exception("açılışta matris ısıtma başarısız")
+
+
 @asynccontextmanager
 async def lifespan(_app):
     cfg = get_graph_settings()
     task = None
+    if cfg.warm_on_start:
+        get_worker().submit("warm_matrix", warm_matrix, cfg)
     if cfg.auto_expand:
         task = asyncio.create_task(
             _loop(cfg.auto_expand_delay_seconds, cfg.auto_expand_hours * 3600)

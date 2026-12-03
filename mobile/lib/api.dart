@@ -34,9 +34,18 @@ const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
 const requestTimeout = Duration(seconds: 60);
 
 /// Zaman aşımı ya da bu durum kodlarından sonra GET isteği bir kez yeniden denenir.
-const _retryStatuses = {502, 503, 504};
+const _retryStatuses = {429, 502, 503, 504};
 /// Testlerde kısaltılabilsin diye değişkendir.
 Duration getRetryDelay = const Duration(seconds: 2);
+
+/// Sunucu `Retry-After` ile bundan uzun beklememizi isterse GET yeniden denenmez.
+const _maxRetryAfter = Duration(seconds: 10);
+
+/// `Retry-After` (saniye); yoksa ya da geçersizse null.
+Duration? _retryAfter(http.BaseResponse res) {
+  final s = int.tryParse(res.headers['retry-after']?.trim() ?? '');
+  return s == null || s < 0 ? null : Duration(seconds: s);
+}
 
 /// Fotoğraf yükleme/indirme (≤256 KB) için biraz daha geniş süre.
 const photoTimeout = Duration(seconds: 60);
@@ -62,11 +71,14 @@ String friendlyStatus(int status) {
 }
 
 class ApiException implements Exception {
-  ApiException(this.status, this.message, {ApiFailure? kind})
+  ApiException(this.status, this.message, {ApiFailure? kind, this.retryAfter})
       : kind = kind ?? (status >= 500 ? ApiFailure.server : ApiFailure.client);
   final int status;
   final String message;
   final ApiFailure kind;
+
+  /// Yanıtın `Retry-After` süresi (yoksa null).
+  final Duration? retryAfter;
   @override
   String toString() => message;
 }
@@ -762,7 +774,7 @@ class Api {
   }
 
   /// Ortak aktarım: oturum başlığı, zaman aşımı, çevrimdışı ve "sunucu uyanıyor" ipucu.
-  /// GET istekleri zaman aşımında ya da 502/503/504'te bir kez yeniden denenir (`retry`);
+  /// GET istekleri zaman aşımında ya da 429/502/503/504'te bir kez yeniden denenir (`retry`);
   /// POST/PUT/DELETE asla (oy ve kayıt çift gitmesin).
   Future<http.Response> _exec(http.Request req, Duration timeout, {bool retry = true}) async {
     final problem = apiBaseProblem(apiBase, release: kReleaseMode);
@@ -771,7 +783,9 @@ class Api {
     try {
       final res = await _execOnce(_copy(req), timeout);
       if (canRetry && _retryStatuses.contains(res.statusCode)) {
-        await Future<void>.delayed(getRetryDelay);
+        final after = _retryAfter(res);
+        if (after != null && after > _maxRetryAfter) return res;
+        await Future<void>.delayed(after ?? getRetryDelay);
         return await _execOnce(_copy(req), timeout);
       }
       return res;
@@ -828,7 +842,7 @@ class Api {
       } catch (_) {}
       onUnauthorized?.call();
     }
-    throw ApiException(res.statusCode, message);
+    throw ApiException(res.statusCode, message, retryAfter: _retryAfter(res));
   }
 }
 

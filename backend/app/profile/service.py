@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.catalog.tags import load_genre_pairs
@@ -13,6 +14,9 @@ from app.models import TasteProfile, Track, TrackLike, UnheardEvent, UserTrackAr
 from app.profile.build import ProfileVote, build_profile
 from app.profile.scoring import VoteEvt, implicit_negatives, implicit_positives, score_votes
 from app.profile.unheard import UnheardEvt, UnheardStatus, resolve
+
+_VERSION_CONSTRAINT = "taste_profile_user_id_version_key"
+_VERSION_ATTEMPTS = 3  # eşzamanlı yeniden kurmada sürüm çakışırsa
 
 
 @dataclass(frozen=True)
@@ -118,17 +122,29 @@ def rebuild_profile(
     graph_version, gm = built if built is not None else (None, None)
     genre_of = load_genre_pairs(db, {v.artist_id for v in votes if v.artist_id is not None})
     body = build_profile(votes, gm, cfg, graph_version, genre_of)
-    version = (
-        db.scalar(select(func.max(TasteProfile.version)).where(TasteProfile.user_id == user_id))
-        or 0
-    ) + 1
-    row = TasteProfile(
-        user_id=user_id,
-        version=version,
-        algo_version=cfg.profile_algo_version,
-        graph_version=graph_version,
-        body=body,
-    )
-    db.add(row)
+    for attempt in range(1, _VERSION_ATTEMPTS + 1):
+        try:
+            # Savepoint: sürüm yarışında yalnız bu ekleme geri alınır, çağıranın işi kalır.
+            with db.begin_nested():
+                version = (
+                    db.scalar(
+                        select(func.max(TasteProfile.version))
+                        .where(TasteProfile.user_id == user_id)
+                    )
+                    or 0
+                ) + 1
+                row = TasteProfile(
+                    user_id=user_id,
+                    version=version,
+                    algo_version=cfg.profile_algo_version,
+                    graph_version=graph_version,
+                    body=body,
+                )
+                db.add(row)
+            break
+        except IntegrityError as e:
+            constraint = getattr(getattr(e.orig, "diag", None), "constraint_name", None)
+            if constraint != _VERSION_CONSTRAINT or attempt == _VERSION_ATTEMPTS:
+                raise
     db.commit()
     return row

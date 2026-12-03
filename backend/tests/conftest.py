@@ -25,6 +25,12 @@ def _no_vote_expansion(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_matrix_warmup(monkeypatch):
+    """Uygulama lifespan'ı testlerde arka planda veritabanına gitmez."""
+    monkeypatch.setattr("app.graph.scheduler.warm_matrix", lambda cfg: None)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_source_limiters():
     """Paylaşılan kaynak sınırlayıcıları testler arasında sızmasın."""
     reset_limiters()
