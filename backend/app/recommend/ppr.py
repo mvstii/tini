@@ -6,6 +6,7 @@ uydurulmaz. Awful (sert kaçınma) düğümleri her adımda maskelenir (budanır
 Bad/Meh gibi yumuşak kaçınma sanatçıları negatif tohumdur (ceza). Yenilik bonusu adaya özgü bir
 çarpandır, payları değiştirmez.
 """
+import threading
 from dataclasses import dataclass
 
 import numpy as np
@@ -73,7 +74,15 @@ class Propagated:
     novelty: np.ndarray
 
 
-def propagate(gm: GraphMatrix, profile: dict, cfg: RecommendSettings) -> Propagated | None:
+# Yoğun (düğüm × tohum) yayılım çağrı başına ~100 MB ayırır; süreçte aynı anda en çok biri koşar.
+_dense_lock = threading.Lock()
+
+
+def _prepare(
+    gm: GraphMatrix, profile: dict, cfg: RecommendSettings
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """(tohum kimlikleri, ağırlıklar, tohum düğümleri, sert kaçınma maskesi); pozitif tohum
+    yoksa None."""
     pos_w, neg_w = _seeds(profile, cfg)
     pos = [(a, w) for a, w in _top(pos_w, cfg.max_seeds, +1) if gm.position(a) is not None]
     neg = [(a, w) for a, w in _top(neg_w, cfg.max_negative_seeds, -1) if gm.position(a) is not None]
@@ -90,18 +99,29 @@ def propagate(gm: GraphMatrix, profile: dict, cfg: RecommendSettings) -> Propaga
     for a in profile.get("avoid", []):
         if a["hard"] and (p := gm.position(a["artist_id"])) is not None:
             mask[p] = 0.0
+    return seed_ids, w, seed_pos, mask
 
-    cur = np.zeros((n, seed_ids.size), dtype=np.float32)
-    cur[seed_pos, np.arange(seed_ids.size)] = 1.0
-    cur *= mask[:, None]
-    acc = cur.copy()
-    for _ in range(cfg.ppr_iterations):
-        cur = cfg.ppr_alpha * (gm.matrix @ cur)
+
+def propagate(gm: GraphMatrix, profile: dict, cfg: RecommendSettings) -> Propagated | None:
+    prepared = _prepare(gm, profile, cfg)
+    if prepared is None:
+        return None
+    seed_ids, w, seed_pos, mask = prepared
+
+    with _dense_lock:
+        cur = np.zeros((gm.node_ids.size, seed_ids.size), dtype=np.float32)
+        cur[seed_pos, np.arange(seed_ids.size)] = 1.0
         cur *= mask[:, None]
-        acc += cur
-    acc *= 1.0 - cfg.ppr_alpha
+        acc = cur.copy()
+        for _ in range(cfg.ppr_iterations):
+            cur = gm.matrix @ cur
+            cur *= cfg.ppr_alpha
+            cur *= mask[:, None]
+            acc += cur
+        del cur
+        acc *= 1.0 - cfg.ppr_alpha
 
-    raw = acc @ w
+        raw = acc @ w
     novelty = _novelty(gm)
     final = raw * (1.0 + cfg.novelty_gamma * novelty)
     return Propagated(seed_ids, w, acc, mask, seed_pos, raw, final, novelty)
@@ -111,12 +131,25 @@ def artist_scores(gm: GraphMatrix, profile: dict, cfg: RecommendSettings) -> dic
     """Graftaki her sanatçının nihai PPR skoru (yalnız sinyali olanlar, skor != 0).
 
     score_candidates ile aynı hesap; kaçınma/bilinen maskesi uygulanmaz (aktif öğrenme için
-    oylanmış sanatçılar da dâhil edilir)."""
-    prop = propagate(gm, profile, cfg)
-    if prop is None:
+    oylanmış sanatçılar da dâhil edilir). Tohum katkıları gerekmediğinden doğrusallıkla tek
+    vektör yayılır: bellek O(düğüm)."""
+    prepared = _prepare(gm, profile, cfg)
+    if prepared is None:
         return {}
-    nz = np.flatnonzero(prop.final != 0)
-    return {int(gm.node_ids[i]): float(prop.final[i]) for i in nz}
+    _, w, seed_pos, mask = prepared
+    cur = np.zeros(gm.node_ids.size)
+    np.add.at(cur, seed_pos, w)  # aynı sanatçı hem pozitif hem negatif tohumsa katkılar toplanır
+    cur *= mask
+    acc = cur.copy()
+    for _ in range(cfg.ppr_iterations):
+        cur = gm.matrix @ cur
+        cur *= cfg.ppr_alpha
+        cur *= mask
+        acc += cur
+    acc *= 1.0 - cfg.ppr_alpha
+    final = acc * (1.0 + cfg.novelty_gamma * _novelty(gm))
+    nz = np.flatnonzero(final != 0)
+    return {int(gm.node_ids[i]): float(final[i]) for i in nz}
 
 
 def _reasons(

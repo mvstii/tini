@@ -39,6 +39,7 @@ from app.models import (
 )
 from app.recommend.daily import pick_daily
 from app.recommend.service import (
+    ListBusy,
     NoGraph,
     NoProfile,
     NoReleases,
@@ -49,6 +50,12 @@ from app.recommend.service import (
 
 router = APIRouter(prefix="/recommend")
 lists_router = APIRouter(prefix="/lists")
+
+
+def _busy() -> HTTPException:
+    return HTTPException(
+        503, "Liste şu an hazırlanıyor, birazdan tekrar dene", headers={"Retry-After": "10"}
+    )
 
 
 def _names(db: Session, ids: set[int]) -> dict[int, str]:
@@ -196,6 +203,8 @@ def daily(
     def _generate() -> GeneratedList:
         try:
             return generate_list(db, user.id, datetime.now(UTC), cfg, pcfg, gcfg)
+        except ListBusy:
+            raise _busy() from None
         except NoProfile:
             raise HTTPException(404, "Henüz profil üretilmedi") from None
         except NoGraph:
@@ -256,6 +265,8 @@ def generate(
     ) or 0
     try:
         lst = generate_list(db, user.id, datetime.now(UTC), cfg, pcfg, gcfg, nonce)
+    except ListBusy:
+        raise _busy() from None
     except NoProfile:
         raise HTTPException(404, "Henüz profil üretilmedi") from None
     except NoGraph:

@@ -29,7 +29,7 @@ from app.models import (
 )
 from app.profile.probe import resolve_seed_cards
 from app.profile.service import rebuild_profile
-from app.recommend.service import NoGraph, NoProfile, generate_list
+from app.recommend.service import ListBusy, NoGraph, NoProfile, generate_list
 
 
 def connected_adapter(db: Session, user: User, http: httpx.Client):
@@ -104,6 +104,8 @@ def ensure_fresh_list(
             lst = generate_list(db, user.id, now, rcfg, cfg, gcfg)
         except (NoProfile, NoGraph):
             return []
+        except ListBusy:
+            return cands  # eski listenin adaylarıyla devam
         cands = _candidates(db, user.id, lst, exclude)
     return cands
 

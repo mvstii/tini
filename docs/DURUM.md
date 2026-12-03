@@ -1,12 +1,21 @@
 # Tını — Güncel Durum
 
-Son güncelleme: 2 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
+Son güncelleme: 3 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 
 ## Özet
 
 - **Faz:** Faz 0–5 tamamlandı (Faz 5 kapısı 1 Kasım 2026). Faz 6 kapısı gevşetilerek kapatıldı (2 Kasım 2026, `v0.1.0-mvp`; ayrıntı S5/S6). Sıradaki: Faz 7 (genel UI incelemesi, hesap silme, Apple/Google girişi, gizlilik/KVKK, mağaza; öncesinde Last.fm ticari izni). Faz 6 planı `docs/FAZ6_PLAN.md` (onaylandı 2 Kasım 2026; ücretli hiçbir şey yayın öncesine kadar yapılmaz: barındırma = makine + ücretsiz ngrok tüneli, testçiler Android/APK). Açık kalemler: sanatçı etiketleri, Last.fm izin e-postası (senin işin), Deezer/Apple MusicKit doğrulaması (Faz 7 öncesi).
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
+
+## Backend bellek taşması (3 Aralık 2026, dal `fix/backend-memory`)
+
+- **Bulgu (telefon, 0.4.4+12):** Render kopyası (512 MB) 13:27 ve 13:29'da bellek yetmezliğinden düştü; hantallık ve "çok hızlı gidiyoruz" mesajı aynı oturumda.
+- **Neden (yerel kopyada yeniden üretildi):** `ppr.propagate` düğüm × tohum (≤300) yoğun dizi ayırıyor; skor/etiket önbellekleri tek-uçuşlu değildi, eşzamanlı istekler aynı hesabı ayrı ayrı yapıyordu.
+- **Düzeltme:** `artist_scores` tek vektörle (bellek O(düğüm), sonuç sayısal olarak aynı); yoğun yayılım, topluluk etiketi, sanatçı skoru ve liste üretimi süreçte tek-uçuş/sıralı; kenar yükleme parçalı; Dockerfile'da `MALLOC_ARENA_MAX=2`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`; `backend/.dockerignore`.
+- **Ölçüm (yerel Docker 512 MB, 1 CPU, sentetik 114k kenar / ~20k düğüm / 480 oy):** en ağır yükte (4 liste + 2 profil + 8 kuyruk eşzamanlı) tepe RSS 1557 → 388 MB (son kodla; önceki iki koşu 382–384), hata yok. 603 backend testi geçti. Canlıda (0,1 CPU, gerçek veri) ÖLÇÜLMEDİ.
+- **Ödünleşim:** eşzamanlı liste istekleri sırada bekler; bekleyen istek DB bağlantısını bırakır ama iş parçacığı tutar, `list_lock_wait_seconds` (20 sn) dolunca 503 + `Retry-After` döner (kuyruk yolu eski listeyle sürer). Canlıda üretim ~44 sn ölçülmüştü, yani çakışan istek 503 görebilir. `/candidates` ve yayın taraması liste kilidinin dışında; yoğun hesap yine sıralı ama sonuç dizileri kısa süre üst üste binebilir. `artist_scores` artık float64: skorlar eskisinden ~1e-7 göreli sapabilir (algoritma sürümü değişmedi).
+- **Açık (PR-B):** eşzamanlı iki `/profile/rebuild` aynı sürümü yazıp 500 verebiliyor (eski yarış); Last.fm `get_top_tags` 403 `enrich` işini düşürüyor.
 
 ## Olay idempotency'si (2 Aralık 2026, dal `feat/vote-idempotency`)
 

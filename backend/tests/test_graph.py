@@ -1,11 +1,13 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import numpy as np
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import GraphSettings
+from app.graph import service
 from app.graph.expand import expand, load_anchors
 from app.graph.expansion import plan_expansion
 from app.graph.store import enforce_size_cap, store_edges
@@ -201,3 +203,25 @@ def test_enforce_size_cap_drops_oldest_when_over_max(db):
 
 def test_enforce_size_cap_noop_under_limit(db):
     assert enforce_size_cap(db, CFG)["dropped"] == 0
+
+
+def test_load_edge_arrays_reads_all_chunks_with_stable_dtypes(db, monkeypatch):
+    monkeypatch.setattr(service, "_EDGE_CHUNK", 3)
+    cfg = GraphSettings(_env_file=None, edge_source="chunk-test")
+    empty = service.load_edge_arrays(db, cfg)
+    assert [a.size for a in empty] == [0, 0, 0]
+
+    artists = [Artist(name=f"chunk {i}") for i in range(9)]
+    db.add_all(artists)
+    db.flush()
+    want = {(artists[0].id, a.id): i / 10 for i, a in enumerate(artists[1:], 1)}
+    db.add_all(
+        ArtistEdge(src=s, dst=d, source=cfg.edge_source, weight=w, expires_at=NOW)
+        for (s, d), w in want.items()
+    )
+    db.flush()
+
+    src, dst, w = service.load_edge_arrays(db, cfg)
+    assert (src.dtype, dst.dtype, w.dtype) == (np.int64, np.int64, np.float64)
+    assert len(src) == len(want) == 8  # 3'lük parçalar: 3 + 3 + 2
+    assert dict(zip(zip(src.tolist(), dst.tolist(), strict=True), w.tolist(), strict=True)) == want

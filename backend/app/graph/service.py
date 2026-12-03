@@ -12,6 +12,7 @@ from app.config import GraphSettings
 from app.graph.matrix import GraphMatrix, build_matrix
 from app.models import ArtistEdge, GraphSnapshot
 
+_EDGE_CHUNK = 10_000  # kenarlar parçalı okunur: tüm satırlar aynı anda Python nesnesi olmaz
 _lock = threading.Lock()
 _cached: tuple[int, GraphMatrix] | None = None
 
@@ -34,16 +35,21 @@ def clear_cache() -> None:
 
 
 def load_edge_arrays(db: Session, cfg: GraphSettings) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    rows = db.execute(
-        select(ArtistEdge.src, ArtistEdge.dst, ArtistEdge.weight).where(
-            ArtistEdge.source == cfg.edge_source
-        )
-    ).all()
-    if not rows:
+    result = db.execute(
+        select(ArtistEdge.src, ArtistEdge.dst, ArtistEdge.weight)
+        .where(ArtistEdge.source == cfg.edge_source)
+        .execution_options(yield_per=_EDGE_CHUNK)
+    )
+    dtypes = (np.int64, np.int64, np.float64)
+    chunks: tuple[list[np.ndarray], ...] = ([], [], [])
+    for rows in result.partitions():
+        for out, col, dtype in zip(chunks, zip(*rows, strict=True), dtypes, strict=True):
+            out.append(np.array(col, dtype=dtype))
+    if not chunks[0]:
         e = np.empty(0)
         return e, e, e
-    src, dst, w = zip(*rows, strict=True)
-    return np.array(src), np.array(dst), np.array(w)
+    src, dst, w = (np.concatenate(c) for c in chunks)
+    return src, dst, w
 
 
 def get_matrix(db: Session, cfg: GraphSettings) -> tuple[int, GraphMatrix] | None:
