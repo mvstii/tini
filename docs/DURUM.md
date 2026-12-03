@@ -8,6 +8,13 @@ Son güncelleme: 3 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
 
+## Boş oylama kuyruğu (4 Aralık 2026, dal `fix/refill-deadlock`)
+
+- **Bulgu (telefon, 0.4.5+13):** `/votes/queue` hızlı ama `items=0`; kart akmıyor.
+- **Testle üretilen kilitler:** bulunamayan adaylar her turda yeniden deneniyordu (mahalle ve tohum); süresi dolmuş Unheard "hazır" sayılıyordu; kullanılabilir adayı kalmayan liste yeni oy olmadan yenilenmiyordu. Canlıda hangisinin etkin olduğu kanıtlanmadı.
+- **Düzeltme:** ortak engelli kümesi; süreç içi TTL'li "bulunamadı" belleği; dışlamalı ve hız sınırlı liste yenileme; doldurucu önce tohum kartlarını commit eder; tur başına yalnız sayı içeren `tini.refill` günlük satırı. Mobil: içe aktarma 429/503 hatası ekrana düşmüyor, boş deste metni yenilendi.
+- Şema değişikliği yok. **Dikkat:** `backend` varsayılan `DATABASE_URL` canlıyı gösteriyor; testler yerel adresle ezilerek koşulmalı.
+
 ## Gün Batımı paleti (3 Aralık 2026, dal `feat/palette-sunset`, PR-C)
 
 - Yalnız mobil, sürüm 0.4.5+13: koyu mürdüm zemin, mercan→kehribar marka gradyanı (üstünde koyu `onBrand`), açık tema sıcak krem; Android/iOS açılış ekranı aynı zeminde. Oy (1–6), efsane, slot ve servis renkleri değişmedi.

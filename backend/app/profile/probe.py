@@ -6,6 +6,8 @@ kullanıcıya özel TTL'li `UserTrackMeta`'dan okunur. Kart ISRC'den çözüleme
 (sanatçı aramasına düşmek farklı bir parça gösterip oyu yanlış parçaya yazdırırdı).
 """
 import logging
+import threading
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 
@@ -28,6 +30,7 @@ from app.models import (
 )
 from app.profile.exposure import ExposureEvt, exposure_map
 from app.profile.sampler import cell_scores, gumbel_order, seeded_unit
+from app.profile.service import unheard_statuses
 from app.recommend.genre_bandit import genre_outcomes, sample_genre_scores
 from app.recommend.genres import GENRES
 
@@ -35,6 +38,39 @@ log = logging.getLogger("tini.probe")
 
 PROBE_BANDS = ("top", "mid")  # tanınır bantlar; joker tüm bantları (niş dahil) kullanır
 Cell = tuple[str, str, str]  # (ana tür, alt tür, bant)
+
+
+class CardMisses:
+    """Kartı bulunamayan (kullanıcı, parça) çiftleri: süreç içi, TTL'li, boyutu sınırlı (en eski
+    atılır). Veritabanına yazılmaz; yeniden başlatmada sıfırlanır. Servis hatası buraya girmez."""
+
+    def __init__(self) -> None:
+        self._until: dict[tuple, datetime] = {}
+        self._lock = threading.Lock()
+
+    def add(self, user_id, track_id: int, now: datetime, cfg: ProfileSettings) -> None:
+        with self._lock:
+            self._until.pop((user_id, track_id), None)  # sona taşı
+            self._until[(user_id, track_id)] = now + timedelta(seconds=cfg.card_miss_ttl_seconds)
+            while len(self._until) > cfg.card_miss_max_entries:
+                del self._until[next(iter(self._until))]
+
+    def active(self, user_id, now: datetime) -> set[int]:
+        with self._lock:
+            return {t for (u, t), until in self._until.items() if u == user_id and until > now}
+
+    def clear(self) -> None:
+        with self._lock:
+            self._until.clear()
+
+
+card_misses = CardMisses()
+
+
+def blocked_ids(db: Session, user_id, cfg: ProfileSettings) -> set[int]:
+    """Kuyruğun oylananlar dışında sunmadığı parçalar: "sonra dinle" ∪ süresi dolmuş Unheard."""
+    later = set(db.scalars(select(ListenLater.track_id).where(ListenLater.user_id == user_id)))
+    return later | {s.track_id for s in unheard_statuses(db, user_id, cfg) if s.state == "expired"}
 
 
 def exposure_counts(
@@ -217,17 +253,20 @@ def probe_and_joker(
 
 def resolve_seed_cards(
     db: Session, user_id, service: Callable, now: datetime, cfg: ProfileSettings,
-    rcfg: RecommendSettings, budget: int, seed: int,
+    rcfg: RecommendSettings, budget: int, seed: int, stats: Counter | None = None,
 ) -> bool:
     """Doldurucu adımı: kartı olmayan omurga parçalarından en çok `budget` tanesinin kartını
     ISRC'den çözüp `UserTrackMeta`'ya yazar. Hazır omurga kartı `buffer_target`'a ulaştıysa
-    bir şey yapmaz. Hata (429/ağ) olursa False döner; kalanlar sonraki turda denenir."""
+    bir şey yapmaz. Bulunamayanlar (`card_misses`) atlanır. Hata (429/ağ) olursa False döner;
+    kalanlar sonraki turda denenir. `stats` verilirse hazır/denenen/bulunamayan sayılır."""
+    stats = Counter() if stats is None else stats
     voted = set(db.scalars(select(VoteEvent.track_id).where(VoteEvent.user_id == user_id)))
-    later = set(db.scalars(select(ListenLater.track_id).where(ListenLater.user_id == user_id)))
-    exclude = voted | later
-    if len(_seed_rows(db, user_id, now, exclude, ready=True)) >= cfg.buffer_target:
+    exclude = voted | blocked_ids(db, user_id, cfg)
+    ready = len(_seed_rows(db, user_id, now, exclude, ready=True))
+    stats["ready_seed"] += ready
+    if ready >= cfg.buffer_target:
         return True
-    rows = _seed_rows(db, user_id, now, exclude, ready=False)
+    rows = _seed_rows(db, user_id, now, exclude | card_misses.active(user_id, now), ready=False)
     shown = exposure_counts(db, user_id, cfg)
     theta = genre_theta(db, user_id, seed, rcfg)
     picks = _pick_by_cells(
@@ -241,15 +280,19 @@ def resolve_seed_cards(
         return True
     ttl = timedelta(seconds=get_settings().spotify_cache_ttl_seconds)
     for _, r in picks:
+        stats["tried"] += 1
         try:
             card = svc.find_card(r.isrc, "", isrc_only=True)
         except (httpx.HTTPError, PermissionError):
             return False
         if card is None:
+            card_misses.add(user_id, r.track_id, now, cfg)
+            stats["missed"] += 1
             continue
         db.merge(UserTrackMeta(
             user_id=user_id, track_id=r.track_id, title=card.title,
             artist_names=list(card.artist_names), image_url=card.image_url,
             fetched_at=now, expires_at=now + ttl,
         ))
+        stats["ready_seed"] += 1
     return True

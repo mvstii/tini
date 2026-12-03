@@ -24,11 +24,13 @@ from app.requestlog import install as install_request_log
 from app.session_purge_scheduler import lifespan as session_purge_lifespan
 from app.tracks import comments_router, later_router, likes_router, search_router
 
-logging.getLogger("tini.request").setLevel(logging.INFO)
-if not logging.getLogger("tini.request").handlers:
-    _h = logging.StreamHandler()
-    _h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
-    logging.getLogger("tini.request").addHandler(_h)
+# uvicorn kök günlükçüyü yapılandırmaz: INFO satırları yalnız kendi işleyicisi olanlarda görünür.
+for _name in ("tini.request", "tini.refill"):
+    logging.getLogger(_name).setLevel(logging.INFO)
+    if not logging.getLogger(_name).handlers:
+        _h = logging.StreamHandler()
+        _h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+        logging.getLogger(_name).addHandler(_h)
 
 def docs_urls(app_env: str) -> dict[str, str | None]:
     """Canlıda (prod) API şeması ve etkileşimli dokümanlar kapalıdır."""

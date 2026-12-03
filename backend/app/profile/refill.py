@@ -28,6 +28,7 @@ from app.db import get_engine, get_session_factory
 from app.jobs.worker import get_worker
 from app.models import TasteProfile, User, UserTrackMeta, VoteEvent
 from app.profile.active_service import UNSET
+from app.profile.probe import card_misses
 from app.profile.suggest import (
     _latest_profile,
     connected_adapter,
@@ -64,7 +65,7 @@ def refill_needed(
         profile = _latest_profile(db, user.id)
     if profile is not None:
         if ready_total is None:
-            ready_total = ready_count(db, user.id, now)
+            ready_total = ready_count(db, user.id, now, cfg=cfg)
         if ready_total < cfg.buffer_low_watermark:
             return True
         if vote_times is None:
@@ -83,6 +84,7 @@ def refill_needed(
         UserTrackMeta.user_id == user.id,
         UserTrackMeta.expires_at <= now + ttl * (1 - cfg.meta_refresh_at),
         UserTrackMeta.track_id.not_in(voted),
+        UserTrackMeta.track_id.not_in(card_misses.active(user.id, now)),
     ))))
 
 
@@ -106,7 +108,7 @@ def run_refill(user_id: uuid.UUID) -> None:
     key = lock_key(user_id)
     with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as lock_conn:
         if not try_lock(lock_conn, key):
-            log.info("refill zaten çalışıyor: %s", user_id)
+            log.info("refill zaten çalışıyor")
             return
         try:
             with httpx.Client(timeout=15) as http, get_session_factory()() as db:
@@ -119,6 +121,6 @@ def run_refill(user_id: uuid.UUID) -> None:
                 )
                 if not ok:
                     _backoff_until[user_id] = time.monotonic() + cfg.refill_error_backoff_seconds
-                    log.warning("refill servis hatasıyla kesildi: %s", user_id)
+                    log.warning("refill servis hatasıyla kesildi")
         finally:
             unlock(lock_conn, key)

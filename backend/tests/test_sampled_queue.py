@@ -16,7 +16,7 @@ from app.config import (
 )
 from app.main import app
 from app.models import GenreSeed, Track, User, UserTrackMeta
-from app.profile.probe import probe_and_joker, resolve_seed_cards
+from app.profile.probe import card_misses, probe_and_joker, resolve_seed_cards
 from app.profile.sampled_queue import _rerank_items
 from app.profile.sampler import SOURCES
 
@@ -72,6 +72,7 @@ def test_resolve_seed_cards_uses_isrc_only_and_skips_unresolvable(db):
     metas = db.scalars(select(UserTrackMeta).where(UserTrackMeta.user_id == u.id))
     got = {m.track_id for m in metas}
     assert got == {seeds[1].id, seeds[2].id}  # çözülemeyen parça sunulmaz
+    card_misses.clear()  # bulunamayan parça yeniden denensin (yoksa çağrılacak aday kalmaz)
     bad = IsrcAdapter(fail=True)
     assert resolve_seed_cards(db, u.id, lambda: bad, now, cfg, RCFG, 10, 1) is False
 

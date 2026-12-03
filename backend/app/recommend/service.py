@@ -2,6 +2,7 @@
 import math
 import random
 import threading
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -84,7 +85,7 @@ def latest_profile_graph(db: Session, user_id, gcfg: GraphSettings):
 
 def compute_candidates(
     db: Session, user_id, now: datetime, cfg: RecommendSettings, pcfg: ProfileSettings,
-    gcfg: GraphSettings,
+    gcfg: GraphSettings, skip_artists: Collection[int] = (),
 ) -> Scored:
     row, graph_version, gm = latest_profile_graph(db, user_id, gcfg)
     known = {
@@ -92,6 +93,7 @@ def compute_candidates(
     }
     # işbirliği düğümleri ("A & B") kendi başına önerilmez; üyeleri zaten ayrı skorlanır
     known |= set(db.scalars(select(ArtistMember.collab_id)))
+    known |= set(skip_artists)  # dışlanan sanatçılar da aday olmaz; sıradakiler yerlerini alır
     prop = propagate(gm, row.body, cfg)
     return Scored(
         row, graph_version, gm, score_candidates(gm, row.body, known, cfg, prop), prop,
@@ -219,7 +221,7 @@ def split_slots(
 
 def generate_list(
     db: Session, user_id, now: datetime, cfg: RecommendSettings, pcfg: ProfileSettings,
-    gcfg: GraphSettings, nonce: int = 0,
+    gcfg: GraphSettings, nonce: int = 0, *, skip_artists: Collection[int] = (),
 ) -> GeneratedList:
     """Süreçte aynı anda tek liste üretilir; ayrıntı `_generate_list`.
 
@@ -230,27 +232,29 @@ def generate_list(
         if not _list_lock.acquire(timeout=cfg.list_lock_wait_seconds):
             raise ListBusy
     try:
-        return _generate_list(db, user_id, now, cfg, pcfg, gcfg, nonce)
+        return _generate_list(db, user_id, now, cfg, pcfg, gcfg, nonce, frozenset(skip_artists))
     finally:
         _list_lock.release()
 
 
 def _generate_list(
     db: Session, user_id, now: datetime, cfg: RecommendSettings, pcfg: ProfileSettings,
-    gcfg: GraphSettings, nonce: int,
+    gcfg: GraphSettings, nonce: int, skip: frozenset[int],
 ) -> GeneratedList:
     """`nonce` (list-6): "Yeniden üret" sayacı. 0 iken liste yalnız profile bağlıdır; > 0 iken
-    slot içi seçim (profil sürümü, nonce) tohumuyla sarsılır. Aynı girdi + nonce = aynı liste."""
-    sc = compute_candidates(db, user_id, now, cfg, pcfg, gcfg)
+    slot içi seçim (profil sürümü, nonce) tohumuyla sarsılır. Aynı girdi + nonce = aynı liste.
+    `skip`: bu sanatçılar hiçbir yuvaya girmez; boşsa davranış değişmez."""
+    sc = compute_candidates(db, user_id, now, cfg, pcfg, gcfg, skip)
     v6 = cfg.list6_enabled
     outcomes = slot_outcomes(db, user_id)
     far_frac = far_share(outcomes, cfg, sc.profile.version) if v6 else cfg.far_share
     cluster_cap = cfg.list6_max_cluster_share if v6 else cfg.max_cluster_share
     tau = cfg.list_gumbel_tau if v6 and nonce > 0 else 0.0
     fresh, _ = fresh_ranked(db, user_id, sc.profile, sc.gm, now.date(), cfg, sc.prop)
+    fresh = [i for i in fresh if i.artist_id not in skip]
     fresh = fresh[: round(cfg.list_size * cfg.fresh_share)]
     fresh_artists = {i.artist_id for i in fresh}
-    pool = _pool_tracks(db, user_id, pcfg)
+    pool = {a: t for a, t in _pool_tracks(db, user_id, pcfg).items() if a not in skip}
     labels = cached_labels(sc.gm, sc.graph_version, cfg.community_count, cfg.community_seed)
     genre_of = load_genres(db, sc.gm.node_ids.tolist()) if cfg.use_genre_labels else {}
     labels = blend_labels(labels, genre_of)
@@ -321,6 +325,7 @@ def _generate_list(
             "genre_labeled": len(genre_of),
             "fresh_share": cfg.fresh_share, "fresh_count": len(fresh),
             "slot_outcomes": {k: list(v) for k, v in outcomes.items()},
+            **({"skipped_artists": len(skip)} if skip else {}),
         },
     )
     db.add(lst)
