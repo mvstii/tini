@@ -13,11 +13,11 @@ class VoteStyle {
   final String label;
   final double borderWidth;
 
-  /// Efsane (6) için marka gradyanı; diğer kademelerde null. Doluysa dolgu yerine bu çizilir.
+  /// Efsane (6) için efsane gradyanı; diğer kademelerde null. Doluysa dolgu yerine bu çizilir.
   final Gradient? gradient;
 }
 
-/// "Kozmik Spektrum" paleti (buzdan altına geçiş); açık ve koyu temada tüm oylama
+/// "Gün Batımı" yüzey paleti + "Kozmik Spektrum" oy renkleri; açık ve koyu temada tüm oylama
 /// ekranı renkleri buradan gelir.
 @immutable
 class TiniCosmicColors extends ThemeExtension<TiniCosmicColors> {
@@ -51,13 +51,13 @@ class TiniCosmicColors extends ThemeExtension<TiniCosmicColors> {
   final VoteStyle skip;
 
   static const dark = TiniCosmicColors(
-    scaffold: Color(0xFF050309),
-    card: Color(0xFF0F0E15),
-    raised: Color(0xFF181621),
-    highlight: Color(0xFF2B1D50),
-    textSecondary: Color(0xFFBCB4D2),
-    textTertiary: Color(0xFF7B7396),
-    primary: Color(0xFFD0BCFF),
+    scaffold: Color(0xFF140A14),
+    card: Color(0xFF1F111F),
+    raised: Color(0xFF2A182A),
+    highlight: Color(0xFF46243F),
+    textSecondary: Color(0xFFD9C3D0),
+    textTertiary: Color(0xFFA68A9C),
+    primary: Color(0xFFFFB38A),
     votes: {
       1: VoteStyle(Color(0xFF3C172D), Color(0xFFFF9DA6), Color(0xFFFF4D5E),
           Icons.heart_broken_rounded, TiniStrings.voteN1),
@@ -73,18 +73,18 @@ class TiniCosmicColors extends ThemeExtension<TiniCosmicColors> {
           Icons.auto_awesome_rounded, TiniStrings.voteN6,
           gradient: TiniVote.efsaneGradient, borderWidth: 2),
     },
-    skip: VoteStyle(Color(0xFF14121D), Color(0xFF8A8496), Color(0xFF363242),
+    skip: VoteStyle(Color(0xFF1F141F), Color(0xFF9C8A97), Color(0xFF45333F),
         Icons.skip_next_rounded, TiniStrings.skip),
   );
 
   static const light = TiniCosmicColors(
-    scaffold: Color(0xFFF3EEFC),
+    scaffold: Color(0xFFFFF6F1),
     card: Color(0xFFFFFFFF),
-    raised: Color(0xFFEAE2F8),
-    highlight: Color(0xFFDCD0F2),
-    textSecondary: Color(0xFF4F495E),
-    textTertiary: Color(0xFF7A7489),
-    primary: Color(0xFF6750A4),
+    raised: Color(0xFFFBE9E1),
+    highlight: Color(0xFFF5D6C9),
+    textSecondary: Color(0xFF5C4650),
+    textTertiary: Color(0xFF7D6570),
+    primary: Color(0xFFA8433A),
     votes: {
       1: VoteStyle(Color(0xFFFFDBDF), Color(0xFF52191E), Color(0xFFFF4D5E),
           Icons.heart_broken_rounded, TiniStrings.voteN1),
@@ -100,7 +100,7 @@ class TiniCosmicColors extends ThemeExtension<TiniCosmicColors> {
           Icons.auto_awesome_rounded, TiniStrings.voteN6,
           gradient: TiniVote.efsaneGradient, borderWidth: 2),
     },
-    skip: VoteStyle(Color(0xFFE6E2EE), Color(0xFF4D4857), Color(0xFF9993A6),
+    skip: VoteStyle(Color(0xFFF0E4E0), Color(0xFF57464C), Color(0xFFA6929A),
         Icons.skip_next_rounded, TiniStrings.skip),
   );
 

@@ -80,7 +80,7 @@ class _PreviewButtonState extends State<PreviewButton> {
                       offset: const Offset(0, 4)),
                 ],
               );
-        const onFill = Colors.white;
+        const onFill = TiniTokens.onBrand;
         return Tooltip(
           message: unavailable
               ? 'Önizleme bulunamadı'

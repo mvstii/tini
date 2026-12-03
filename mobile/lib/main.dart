@@ -7,10 +7,7 @@ import 'profile_photo.dart';
 import 'screens/intro_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/shell.dart';
-import 'theme/cosmic_colors.dart';
-import 'theme/tini_tokens.dart';
 import 'theme/tokens.dart';
-import 'theme/transitions.dart';
 import 'widgets/brand.dart';
 import 'widgets/studio.dart';
 
@@ -73,19 +70,8 @@ class _TiniBootState extends State<TiniBoot> {
             MaterialApp(
               key: const ValueKey('splash'),
               debugShowCheckedModeBanner: false,
-              theme: ThemeData(
-                colorSchemeSeed: Colors.deepPurple,
-                useMaterial3: true,
-                fontFamily: 'Inter',
-                extensions: [TiniCosmicColors.light, TiniTokens.light],
-              ),
-              darkTheme: ThemeData(
-                colorSchemeSeed: Colors.deepPurple,
-                brightness: Brightness.dark,
-                useMaterial3: true,
-                fontFamily: 'Inter',
-                extensions: [TiniCosmicColors.dark, TiniTokens.dark],
-              ),
+              theme: tiniTheme(Brightness.light),
+              darkTheme: tiniTheme(Brightness.dark),
               home: const Scaffold(body: AmbientBackground(child: SplashScreen())),
             ),
       ),
@@ -149,32 +135,11 @@ class _TiniAppState extends State<TiniApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness b) {
-      final c = b == Brightness.dark ? TiniCosmicColors.dark : TiniCosmicColors.light;
-      return ThemeData(
-        colorSchemeSeed: Colors.deepPurple,
-        brightness: b,
-        useMaterial3: true,
-        fontFamily: 'Inter',
-        scaffoldBackgroundColor: c.scaffold,
-        pageTransitionsTheme: tiniPageTransitions,
-        textTheme: tiniTextTheme(ThemeData(brightness: b).textTheme, c),
-        cardTheme: CardThemeData(
-          color: c.card,
-          elevation: 0,
-          margin: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TiniTokens.rMd)),
-        ),
-        dividerTheme: DividerThemeData(color: c.highlight.withValues(alpha: 0.5), space: 1),
-        extensions: [c, b == Brightness.dark ? TiniTokens.dark : TiniTokens.light],
-      );
-    }
-
     return MaterialApp(
       title: 'Tını',
       builder: (context, child) => clampTextScale(context, child),
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
+      theme: tiniTheme(Brightness.light),
+      darkTheme: tiniTheme(Brightness.dark),
       themeMode: _themeMode,
       home: _loggedIn && !_introSeen
           ? IntroScreen(

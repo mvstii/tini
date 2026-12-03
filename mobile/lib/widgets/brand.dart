@@ -5,7 +5,7 @@ import '../theme/tini_tokens.dart';
 
 const tiniSlogan = 'Zevkini keşfet, her önerinin nedenini gör.';
 
-/// Tını işareti: kozmik gradyanlı yuvarlak içinde "T" ve iki yandan yayılan ses dalgaları.
+/// Tını işareti: marka gradyanlı yuvarlak içinde "T" ve iki yandan yayılan ses dalgaları.
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.size = 96});
   final double size;
@@ -27,9 +27,9 @@ class BrandMark extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          Icon(Icons.graphic_eq_rounded, size: size * 0.78, color: Colors.white24),
+          Icon(Icons.graphic_eq_rounded, size: size * 0.78, color: TiniTokens.onBrand.withValues(alpha: 0.14)),
           Text('T',
-              style: TiniTokens.logoLetter(size).copyWith(color: Colors.white)),
+              style: TiniTokens.logoLetter(size).copyWith(color: TiniTokens.onBrand)),
         ],
       ),
     );
