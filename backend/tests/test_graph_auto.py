@@ -138,6 +138,7 @@ def test_artists_needing_tracks_lists_then_neighbors(db):
 def test_scheduler_disabled(monkeypatch):
     class Cfg:
         auto_expand = False
+        warm_on_start = False
 
     monkeypatch.setattr(scheduler, "get_graph_settings", lambda: Cfg())
     started = []

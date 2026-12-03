@@ -45,6 +45,79 @@ void main() {
     expect(calls, 2);
   });
 
+  test('GET is retried once after 429 using Retry-After', () async {
+    getRetryDelay = const Duration(minutes: 5); // başlık kullanılmazsa test zaman aşar
+    var calls = 0;
+    final api = Api(
+      client: MockClient((_) async {
+        calls++;
+        return calls == 1 ? http.Response('{}', 429, headers: {'retry-after': '0'}) : _ok();
+      }),
+      storage: _Mem(),
+    );
+    await api.health();
+    expect(calls, 2);
+  });
+
+  test('429 without Retry-After is retried once and exposes null retryAfter', () async {
+    var calls = 0;
+    final api = Api(
+      client: MockClient((_) async {
+        calls++;
+        return http.Response('{}', 429, headers: {'retry-after': 'yarın'});
+      }),
+      storage: _Mem(),
+    );
+    await expectLater(api.health(),
+        throwsA(isA<ApiException>().having((e) => e.retryAfter, 'retryAfter', isNull)));
+    expect(calls, 2);
+  });
+
+  test('503 with a short Retry-After waits that long before the retry', () async {
+    getRetryDelay = const Duration(minutes: 5);
+    var calls = 0;
+    final api = Api(
+      client: MockClient((_) async {
+        calls++;
+        return calls == 1 ? http.Response('{}', 503, headers: {'retry-after': '0'}) : _ok();
+      }),
+      storage: _Mem(),
+    );
+    await api.health();
+    expect(calls, 2);
+  });
+
+  test('Retry-After above 10 s: no retry, value carried on the exception', () async {
+    for (final status in [429, 503]) {
+      var calls = 0;
+      final api = Api(
+        client: MockClient((_) async {
+          calls++;
+          return http.Response('{}', status, headers: {'retry-after': '11'});
+        }),
+        storage: _Mem(),
+      );
+      await expectLater(
+          api.health(),
+          throwsA(isA<ApiException>()
+              .having((e) => e.retryAfter, 'retryAfter', const Duration(seconds: 11))));
+      expect(calls, 1);
+    }
+  });
+
+  test('POST is never retried on 429', () async {
+    var calls = 0;
+    final api = Api(
+      client: MockClient((_) async {
+        calls++;
+        return http.Response('{}', 429, headers: {'retry-after': '0'});
+      }),
+      storage: _Mem(),
+    );
+    await expectLater(api.importLibrary(), throwsA(isA<ApiException>()));
+    expect(calls, 1);
+  });
+
   test('GET is retried once after 503 and gives up after the second', () async {
     var calls = 0;
     final api = Api(

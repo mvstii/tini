@@ -1,7 +1,7 @@
 """İstek günlüğü (Faz 6): her istek için tek satır JSON; üçüncü taraf hata servisi yok.
 
 Alanlar: istek kimliği, yöntem, yol, durum, süre (ms), kullanıcı kimliği (varsa), aşama süreleri
-(`stages`, varsa; `server_timing_enabled` bayrağı).
+(`stages`, varsa; `server_timing_enabled` bayrağı), uç noktanın eklediği sayılar (`extra`, varsa).
 İstek gövdesi ve başlıklar yazılmaz (token, parola, kişisel veri sızmasın).
 """
 import json
@@ -51,4 +51,7 @@ def install(app: FastAPI) -> None:
             stages = _stages(request)
             if stages:
                 line["stages"] = stages.as_dict()
+            extra = getattr(request.state, "log_extra", None)
+            if extra:
+                line["extra"] = extra
             log.log(logging.ERROR if status >= 500 else logging.INFO, json.dumps(line))

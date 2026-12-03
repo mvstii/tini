@@ -241,6 +241,142 @@ void main() {
     expect(c.cards.length, 3);
   });
 
+  test('429: kart yokken uyanıyor, hata yok, vazgeçilmez; bekleme Retry-After ve tavanlı', () async {
+    final b = FakeBackend()
+      ..script.add((_) => Future.error(
+          ApiException(429, 'hız', retryAfter: const Duration(seconds: 20))))
+      ..script.add((_) => Future.error(
+          ApiException(503, 'meşgul', retryAfter: const Duration(seconds: 120))));
+    for (var i = 0; i < maxAttempts + 2; i++) {
+      b.script.add((_) => Future.error(ApiException(429, 'hız')));
+    }
+    b.script.add((_) async => q([1]));
+    final waits = <Duration>[];
+    final c = QueueController(b, seed: 1, random: math.Random(1), delay: (d) {
+      waits.add(d);
+      return Future<void>.value();
+    });
+    final seen = <QueueStatus>[];
+    c.addListener(() => seen.add(c.status));
+    await c.start();
+    expect(seen, contains(QueueStatus.waking));
+    expect(seen, isNot(contains(QueueStatus.failed)));
+    expect(seen, isNot(contains(QueueStatus.exhausted)));
+    expect(c.status, QueueStatus.ready);
+    expect(c.message, isNull);
+    expect(b.healthCalls, 0);
+    expect(waits[0], const Duration(seconds: 20));
+    expect(waits[1], backoffCap);
+    expect(waits[2], greaterThan(const Duration(seconds: 3)), reason: 'geri çekilme büyür');
+    expect(waits.every((d) => d <= backoffCap), isTrue);
+  });
+
+  test('429: kart varken sessiz, vazgeçilmez', () async {
+    final b = FakeBackend()..script.add((_) async => q([1, 2, 3]));
+    for (var i = 0; i < maxAttempts + 2; i++) {
+      b.script.add((_) => Future.error(ApiException(429, 'hız')));
+    }
+    b.script.add((_) async => q([4, 5, 6, 7, 8, 9]));
+    final c = make(b);
+    await c.start();
+    final seen = <QueueStatus>[];
+    c.addListener(() => seen.add(c.status));
+    c.pop();
+    await c.start();
+    expect(seen.toSet(), {QueueStatus.ready});
+    expect(c.message, isNull);
+    expect(c.cards.map((e) => e.track), [2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  test('meşgul beklemesi "Yeniden dene" ve dispose ile iptal olur', () async {
+    final b = FakeBackend()
+      ..script.add((_) => Future.error(ApiException(429, 'hız')))
+      ..script.add((_) async => q([1, 2, 3, 4, 5, 6, 7, 8]));
+    final c = QueueController(b,
+        seed: 1, random: math.Random(1), delay: (_) => Completer<void>().future);
+    final flight = c.start();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.status, QueueStatus.waking);
+    expect(b.calls, 1);
+    await c.retry();
+    await flight;
+    expect(c.status, QueueStatus.ready);
+
+    final b2 = FakeBackend()..script.add((_) => Future.error(ApiException(429, 'hız')));
+    final c2 = QueueController(b2,
+        seed: 1, random: math.Random(1), delay: (_) => Completer<void>().future);
+    final f2 = c2.start();
+    await Future<void>.delayed(Duration.zero);
+    c2.dispose();
+    await f2;
+    expect(b2.calls, 1);
+  });
+
+  test('hepsi süzülen yanıt: süzülenler sonraki recent başına girer, ilerleme olur', () async {
+    final b = FakeBackend()
+      ..script.add((_) async => q([1, 2]))
+      ..script.add((_) async => q([1, 50, 2])) // 1 işlendi, 50 giden kutusunda, 2 kartta
+      ..script.add((_) async => q([3]));
+    final c = QueueController(b,
+        seed: 1,
+        random: math.Random(1),
+        delay: (_) => Future<void>.value(),
+        isPending: (t) => t == 50);
+    await c.start();
+    final first = c.pop()!;
+    await c.start();
+    expect(b.recents[2], [50, 1, 2], reason: 'süzülenler başta, yinelenen yok');
+    expect(c.cards.map((e) => e.track), containsAll([2, 3]));
+    c.putBack(first);
+    expect(c.recent().where((t) => t == 1).length, 1);
+    expect(c.recent().first, 50, reason: 'geri alınan parça süzülenlerden çıkar');
+  });
+
+  test('recent: çok kart varken de son işlenen 4 parça listede kalır', () async {
+    final b = FakeBackend()..script.add((_) async => q(List.generate(30, (i) => i + 1)));
+    final c = QueueController(b,
+        seed: 1, random: math.Random(1), delay: (_) => Completer<void>().future);
+    await c.start();
+    for (var i = 0; i < 4; i++) {
+      c.pop();
+    }
+    expect(c.recent(), [1, 2, 3, 4, ...List.generate(16, (i) => 15 + i)]);
+    c.dispose();
+  });
+
+  test('recent sınırı: son işlenenler korunur; kalan yer kartlara, sonra süzülenlere', () async {
+    final b = FakeBackend()
+      ..script.add((_) async => q(List.generate(18, (i) => i + 1)))
+      ..script.add((_) async => q([100, 101, 102]));
+    final c = QueueController(b,
+        seed: 1,
+        random: math.Random(1),
+        delay: (_) => Completer<void>().future,
+        isPending: (t) => t >= 100);
+    await c.start();
+    for (var i = 0; i < 11; i++) {
+      c.pop(); // 7 kart kalınca doldurma başlar
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(c.recent(), [100, 101, 102, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+    c.dispose();
+
+    final big = FakeBackend()
+      ..script.add((_) async => q([1, 2]))
+      ..script.add((_) async => q(List.generate(18, (i) => 100 + i)));
+    final c2 = QueueController(big,
+        seed: 1,
+        random: math.Random(1),
+        delay: (_) => Completer<void>().future,
+        isPending: (t) => t >= 100);
+    await c2.start();
+    c2.pop();
+    await Future<void>.delayed(Duration.zero);
+    expect(c2.recent().length, recentMax);
+    expect(c2.recent(), [...List.generate(18, (i) => 100 + i), 1, 2]);
+    c2.dispose();
+  });
+
   test('friendlyStatus maps opaque statuses to readable sentences', () {
     expect(friendlyStatus(503), contains('geçici'));
     expect(friendlyStatus(429), contains('bekle'));

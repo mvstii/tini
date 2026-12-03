@@ -8,6 +8,13 @@ Son güncelleme: 3 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
 
+## Akıcılık (3 Aralık 2026, dal `fix/queue-smoothness`, PR-B)
+
+- Mobil: GET istekleri 429'da da `Retry-After`'a uyarak (≤10 sn) bir kez yeniden denenir; oylama kuyruğu 429 / `Retry-After`'lı 503'te hata göstermeden bekler (en çok 30 sn aralıkla, ekran açık kaldıkça sürer). Sunucunun döndürüp istemcinin süzdüğü kartlar sonraki `recent`'e girer.
+- Backend: kuyruk günlüğüne yalnız sayılar (`items`, `remaining`, `stale`, `recent`); açılışta graf matrisi arka planda ısıtılır (`warm_on_start`); Last.fm etiket hatası `enrich` işini düşürmez; eşzamanlı profil kurulumu sürüm çakışmasında yeniden dener.
+- Test: 613 backend, 230 mobil. Doğrulanmadı: deste boşalmasının kök nedeni (yeni günlük sayılarıyla telefonda bakılacak), ısıtmanın canlı bellek etkisi, Last.fm 403'ün nedeni.
+- Mobil değişiklikler telefona yeni APK/IPA ile ulaşır.
+
 ## Backend bellek taşması (3 Aralık 2026, dal `fix/backend-memory`)
 
 - **Bulgu (telefon, 0.4.4+12):** Render kopyası (512 MB) 13:27 ve 13:29'da bellek yetmezliğinden düştü; hantallık ve "çok hızlı gidiyoruz" mesajı aynı oturumda.

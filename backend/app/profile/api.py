@@ -396,6 +396,10 @@ def queue(
         )
     )
     items = [{**i, "liked": i["track"] in liked} for i in items]
+    # İstek günlüğü: yalnız sayılar (kimlik ve başlık yazılmaz).
+    request.state.log_extra = {
+        "items": len(items), "remaining": len(fresh), "stale": stale, "recent": len(recent),
+    }
     return {
         "algo_version": cfg.queue_sampler_algo_version if sampled else cfg.queue_algo_version,
         "remaining": len(fresh),

@@ -124,6 +124,7 @@ class GraphSettings(BaseSettings):
     backbone_meta_batch: int = 200  # LB metadata/recording isteği başına MBID
     # Ağır iş yürütücüsü (jobs/worker.py)
     worker_queue_max: int = 50
+    warm_on_start: bool = True  # açılışta grafik matrisi arka planda kurulur
     # Stale-while-revalidate: eski matris/etiket sunulur, yenisi arka planda kurulur
     swr_enabled: bool = False
     # Tür etiketleri (catalog/tags.py)

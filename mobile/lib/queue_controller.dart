@@ -100,6 +100,8 @@ class QueueController extends ChangeNotifier {
   final List<QueueItem> _cards = [];
   final Set<int> _handled = {}; // oylanan/atlanan/sonra'ya eklenen (yanıtlardan süzülür)
   final List<int> _recentHandled = []; // son işlenenler, eskiden yeniye
+  final List<int> _filtered = []; // tümü süzülen yanıtların kimlikleri, eskiden yeniye
+  int _busy = 0; // art arda "meşgul" yanıtı (vazgeçme sayacından ayrı)
   int _seed;
   int _attempts = 0;
   int _consumed = 0; // uçuş sırasında tüketilen kart sayısı (yeniden kontrol için)
@@ -120,15 +122,29 @@ class QueueController extends ChangeNotifier {
   int get stale => _stale;
   bool get inFlight => _flight != null;
 
-  /// Sunucunun bildiği "istemcide zaten var" listesi: son işlenenler + bekleyen kartlar.
+  /// Sunucunun bildiği "istemcide zaten var" listesi: süzülenler + son işlenenler + bekleyen
+  /// kartlar. Sınır aşılırsa öncelik: son işlenenler (en çok [recentHandledCount], az önce oylanan
+  /// geri gelmesin), kartlar, süzülenler (her birinde en yeniler).
   List<int> recent() {
-    final all = [..._recentHandled, ..._cards.map((c) => c.track)];
-    return all.length <= recentMax ? all : all.sublist(all.length - recentMax);
+    final seen = <int>{};
+    var room = recentMax;
+    List<int> take(Iterable<int> ids) {
+      final fresh = ids.where(seen.add).toList();
+      final kept = fresh.sublist(math.max(0, fresh.length - room));
+      room -= kept.length;
+      return kept;
+    }
+
+    final handled = take(_recentHandled);
+    final cards = take(_cards.map((c) => c.track));
+    final filtered = take(_filtered);
+    return [...filtered, ...handled, ...cards];
   }
 
   /// İlk doldurma (ekran açılışı). Uçuş bitince döner.
   Future<void> start() {
     _slowPolls = 0;
+    _busy = 0;
     _attempts = 0;
     _gaveUp = false;
     return _run();
@@ -153,6 +169,7 @@ class QueueController extends ChangeNotifier {
   void putBack(QueueItem item) {
     _handled.remove(item.track);
     _recentHandled.remove(item.track);
+    _filtered.remove(item.track);
     if (_cards.every((c) => c.track != item.track)) _cards.insert(0, item);
     _notify();
   }
@@ -160,6 +177,7 @@ class QueueController extends ChangeNotifier {
   /// "Yeniden dene": yalnızca doldurmayı yeniden çalıştırır.
   Future<void> retry() {
     _slowPolls = 0;
+    _busy = 0;
     _attempts = 0;
     _gaveUp = false;
     _message = null;
@@ -223,6 +241,7 @@ class QueueController extends ChangeNotifier {
     try {
       final added = await _fetch();
       if (_disposed) return false;
+      _busy = 0;
       if (added > 0) {
         _attempts = 0;
         _slowPolls = 0;
@@ -262,6 +281,7 @@ class QueueController extends ChangeNotifier {
 
   Future<bool> _onError(ApiException e) async {
     if (_disposed) return false;
+    if (e.status == 429 || (e.status == 503 && e.retryAfter != null)) return _waitBusy(e);
     _attempts++;
     _message = e.message;
     if (_cards.isNotEmpty) {
@@ -296,6 +316,18 @@ class QueueController extends ChangeNotifier {
     return !_disposed;
   }
 
+  /// Sunucu "meşgul" dedi: hata gösterilmez ve vazgeçilmez; istenen süre (en çok [backoffCap])
+  /// beklenip yeniden denenir.
+  Future<bool> _waitBusy(ApiException e) async {
+    _message = null;
+    if (_cards.isEmpty) _set(QueueStatus.waking);
+    var wait = backoffFor(_busy++, _rng);
+    final asked = e.retryAfter;
+    if (asked != null && asked > wait) wait = asked;
+    await _sleep(wait > backoffCap ? backoffCap : wait);
+    return !_disposed && _cards.length < prefetchBelow;
+  }
+
   Future<int> _fetch() async {
     var q = await _backend.voteQueue(seed: _seed, recent: recent());
     _seed++;
@@ -318,13 +350,27 @@ class QueueController extends ChangeNotifier {
     // Sunucu, oy kaydedilmeden önce başlayan bir istekte az önce işlenen parçayı da dönebilir.
     final seen = {..._cards.map((c) => c.track)};
     var added = 0;
+    final skipped = <int>[];
     for (final item in q.items) {
-      if (_handled.contains(item.track) || (isPending?.call(item.track) ?? false)) continue;
+      if (_handled.contains(item.track) || (isPending?.call(item.track) ?? false)) {
+        skipped.add(item.track);
+        continue;
+      }
       if (!seen.add(item.track)) continue;
       _cards.add(item);
       added++;
     }
-    if (added > 0) _notify();
+    if (added > 0) {
+      _notify();
+    } else {
+      // Yanıtın tamamı süzüldü: sunucu bunları sonraki istekte dışlasın ki ilerleme olsun.
+      for (final t in skipped) {
+        _filtered
+          ..remove(t)
+          ..add(t);
+      }
+      if (_filtered.length > recentMax) _filtered.removeRange(0, _filtered.length - recentMax);
+    }
     return added;
   }
 
