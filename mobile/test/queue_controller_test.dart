@@ -14,6 +14,7 @@ class FakeBackend implements QueueBackend {
   int calls = 0;
   int healthCalls = 0;
   int imports = 0;
+  Object? importError;
   Future<bool> Function()? healthFn;
 
   @override
@@ -34,6 +35,7 @@ class FakeBackend implements QueueBackend {
   @override
   Future<void> importLibrary() async {
     imports++;
+    if (importError != null) throw importError!;
   }
 }
 
@@ -192,6 +194,35 @@ void main() {
     expect(b.imports, 1);
     expect(c.status, QueueStatus.ready);
     expect(c.cards.length, 2);
+  });
+
+  test('kütüphane yenilemede 429 / 503+Retry-After: hata ekranı yok, kuyruk dolmaya devam eder',
+      () async {
+    for (final error in [
+      ApiException(429, friendlyStatus(429)),
+      ApiException(503, 'meşgul', retryAfter: const Duration(seconds: 5)),
+    ]) {
+      final b = FakeBackend()..importError = error;
+      final c = make(b);
+      await c.start();
+      expect(c.status, QueueStatus.exhausted);
+      final seen = <QueueStatus>[];
+      c.addListener(() => seen.add(c.status));
+      b.script.add((_) async => q([5, 6]));
+      await c.refreshLibrary();
+      expect(seen, isNot(contains(QueueStatus.failed)));
+      expect(c.message, isNull);
+      expect(c.status, QueueStatus.ready);
+      expect(c.cards.map((e) => e.track), [5, 6]);
+    }
+  });
+
+  test('kütüphane yenilemede Retry-After olmayan 503 hâlâ hata gösterir', () async {
+    final b = FakeBackend()..importError = ApiException(503, 'kapalı');
+    final c = make(b);
+    await c.refreshLibrary();
+    expect(c.status, QueueStatus.failed);
+    expect(c.message, 'kapalı');
   });
 
   test('tükendi ekranında sessiz yeniden bakış: sonradan gelen kartlar ekrana düşer', () async {

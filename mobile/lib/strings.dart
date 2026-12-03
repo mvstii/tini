@@ -190,9 +190,10 @@ abstract final class TiniStrings {
   static const serverWaking = 'Sunucu uyanıyor, birkaç saniye sürebilir';
   static const offlineWillResume =
       'İnternet bağlantısı yok. Bağlantı gelince kendiliğinden devam eder.';
-  static String staleTracks(int n) => '$n şarkının bilgisi eskidi. Kütüphaneyi yenile.';
+  static String staleTracks(int n) =>
+      '$n şarkının bilgisi eskidi, yeni öneriler hazırlanıyor. Beklerken kütüphaneyi yenile.';
   static const queuePreparing =
-      'Yeni şarkılar hazırlanıyor olabilir. Biraz sonra kendiliğinden bakılır.';
+      'Yeni öneriler hazırlanıyor. Biraz sonra kendiliğinden bakılır.';
   static const refreshLibrary = 'Kütüphaneyi yenile';
   static const goToDiscover = 'Keşif listesine git';
 

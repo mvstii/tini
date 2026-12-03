@@ -199,8 +199,11 @@ class QueueController extends ChangeNotifier {
         onUnauthorized?.call();
         return;
       }
-      _fail(e.message);
-      return;
+      // Sunucu "meşgul": hata gösterilmez, kuyruk doldurulmaya devam edilir.
+      if (!_isBusy(e)) {
+        _fail(e.message);
+        return;
+      }
     } catch (_) {
       _fail(TiniStrings.unreachable);
       return;
@@ -281,7 +284,7 @@ class QueueController extends ChangeNotifier {
 
   Future<bool> _onError(ApiException e) async {
     if (_disposed) return false;
-    if (e.status == 429 || (e.status == 503 && e.retryAfter != null)) return _waitBusy(e);
+    if (_isBusy(e)) return _waitBusy(e);
     _attempts++;
     _message = e.message;
     if (_cards.isNotEmpty) {
@@ -315,6 +318,9 @@ class QueueController extends ChangeNotifier {
     }
     return !_disposed;
   }
+
+  static bool _isBusy(ApiException e) =>
+      e.status == 429 || (e.status == 503 && e.retryAfter != null);
 
   /// Sunucu "meşgul" dedi: hata gösterilmez ve vazgeçilmez; istenen süre (en çok [backoffCap])
   /// beklenip yeniden denenir.

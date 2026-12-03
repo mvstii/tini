@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import create_engine
 
 from app.config import get_settings
+from app.profile.probe import card_misses
 from app.ratelimit import get_auth_limits, get_media_limiter, get_photo_limiter
 from app.sources.http import reset_limiters
 
@@ -16,6 +17,14 @@ def _fresh_auth_limits():
     get_auth_limits().clear()
     get_photo_limiter().clear()
     get_media_limiter().clear()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_card_misses():
+    """Bulunamayan kart belleği süreç içidir; testler arasında sızmasın."""
+    card_misses.clear()
+    yield
+    card_misses.clear()
 
 
 @pytest.fixture(autouse=True)

@@ -250,6 +250,11 @@ class ProfileSettings(BaseSettings):
     meta_refresh_at: float = 0.8
     meta_refresh_batch: int = 10
     refill_error_backoff_seconds: int = 60  # servis hatasından sonra bu kullanıcı için bekleme
+    # Kartı bulunamayan (kullanıcı, parça) süreç belleğinde bu süre yeniden denenmez.
+    card_miss_ttl_seconds: int = 21600
+    card_miss_max_entries: int = 10000
+    # Kullanılabilir adayı kalmayan liste yeni oy beklemeden, en sık bu aralıkla yeniden üretilir.
+    list_regen_min_seconds: int = 600
     # Aynı şarkının sürümleri (remaster vb.) kuyrukta tek sayılır; bu sözcükleri içeren
     # parantez/tire eki başlıktan atılır. Canlı/remix/akustik ayrı şarkıdır.
     queue_version_markers: tuple[str, ...] = (
