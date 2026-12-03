@@ -4,7 +4,8 @@ Liste öğesinin sonucu, sanatçısına liste tarihinden sonra verilen son oydur
 aynı tanım). Örnek sayıları her zaman raporlanır; `min_sample` altındaki oranlar güvenilmez
 sayılır (rapor "yetersiz veri" der).
 """
-from collections.abc import Iterable
+import random
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -54,6 +55,8 @@ class Report:
     overall: SlotStat = field(default_factory=SlotStat)
     rank_corr: float | None = None  # skor <-> sonraki oy (Spearman)
     rank_corr_n: int = 0
+    # slot -> (Spearman, n, ortalama skor): karışım etkisini (Simpson) ayırmak için slot içi
+    slot_corr: dict[str, tuple[float | None, int, float]] = field(default_factory=dict)
     unheard_pooled: int = 0
     unheard_voted: int = 0
     unheard_good: int = 0
@@ -109,6 +112,7 @@ def evaluate_items(
     rep = Report()
     scores: list[float] = []
     last_votes: list[float] = []
+    by_slot: dict[str, tuple[list[float], list[float]]] = {}
     for it in items:
         stat = rep.slots.setdefault(it.slot, SlotStat())
         for s in (stat, rep.overall):
@@ -126,8 +130,13 @@ def evaluate_items(
         if it.slot != "fresh":  # albüm kartı skoru PPR skoru değil, yenilik çarpanlıdır
             scores.append(it.score)
             last_votes.append(float(last))
+            xs, ys = by_slot.setdefault(it.slot, ([], []))
+            xs.append(it.score)
+            ys.append(float(last))
     rep.rank_corr = spearman(scores, last_votes)
     rep.rank_corr_n = len(scores)
+    for slot, (xs, ys) in by_slot.items():
+        rep.slot_corr[slot] = (spearman(xs, ys), len(xs), sum(xs) / len(xs))
     return rep
 
 
@@ -254,6 +263,13 @@ def format_report(rep: Report, min_sample: int) -> list[str]:
     corr_warn = " (yetersiz veri)" if rep.rank_corr_n < min_sample else ""
     corr = "—" if rep.rank_corr is None else f"{rep.rank_corr:+.2f}"
     lines.append(f"Skor ↔ sonraki oy sıra korelasyonu: {corr} (n={rep.rank_corr_n}){corr_warn}")
+    for name in ("familiar", "unheard", "explore", "far"):
+        if name not in rep.slot_corr:
+            continue
+        rho, n, mean = rep.slot_corr[name]
+        txt = "—" if rho is None else f"{rho:+.2f}"
+        warn_s = " (yetersiz veri)" if n < min_sample else ""
+        lines.append(f"  {name:<9} slot içi ρ {txt} (n={n}), ortalama skor {mean:.3f}{warn_s}")
     lines.append(
         f"Gerekçe itiraz oranı: {_pct(rep.objection_rate)} ({o.objected}/{o.presented})"
     )
@@ -350,3 +366,147 @@ def format_prediction(st: PredictionStat, min_sample: int) -> list[str]:
         f"  varsayılan kesim (az oy) {_f(st.small_mae)} (n={st.small_n}); "
         f"empirik kesim {_f(st.large_mae)} (n={st.large_n})",
     ]
+
+
+@dataclass(frozen=True)
+class SourcedVote:
+    id: int
+    artist_id: int
+    vote: int
+    created_at: datetime
+    source: str | None
+
+
+DISCOVERY_SOURCES = frozenset({"suggested", "probe", "joker"})
+CorrStat = tuple[float | None, int]  # (Spearman, n)
+DedupStat = tuple[float | None, int, float | None, float | None]  # (ρ, sanatçı sayısı, alt, üst)
+BOOTSTRAP_N = 500  # tanı ölçümü sabiti (algoritma parametresi değil)
+BOOTSTRAP_SEED = 0
+
+
+@dataclass
+class Diagnosis:
+    """Skor ↔ sonraki oy ters ilişkisinin üç hipotezini ayıran salt okunur kırılım."""
+
+    by_source: dict[str, CorrStat] = field(default_factory=dict)  # son oyun kaynak sınıfı
+    score_degree: CorrStat = (None, 0)  # skor ↔ sanatçının gelen kenar sayısı
+    degree_vote: CorrStat = (None, 0)  # gelen kenar sayısı ↔ sonraki oy
+    low_degree: CorrStat = (None, 0)  # skor ↔ oy, gelen kenar <= medyan
+    high_degree: CorrStat = (None, 0)  # skor ↔ oy, gelen kenar > medyan
+    degree_median: float | None = None
+    voted_top: tuple[int, int] = (0, 0)  # skoru üst yarıdaki öğelerde (oylanan, toplam)
+    voted_bottom: tuple[int, int] = (0, 0)
+    # grup (tümü + slot) -> sanatçı bazında tekilleştirilmiş ρ ve küme bootstrap %95 aralığı
+    dedup: dict[str, DedupStat] = field(default_factory=dict)
+
+
+def _source_class(source: str | None) -> str:
+    if source is None:
+        return "bilinmeyen"
+    return "keşif" if source in DISCOVERY_SOURCES else "kütüphane"
+
+
+def _corr(rows: list[tuple[float, float]]) -> CorrStat:
+    return spearman([a for a, _ in rows], [b for _, b in rows]), len(rows)
+
+
+def dedup_corr(
+    by_artist: Mapping[int, list[tuple[float, float]]],
+    boot: int = BOOTSTRAP_N,
+    seed: int = BOOTSTRAP_SEED,
+) -> DedupStat:
+    """Her sanatçı tek gözlem (skor ve oy ortalaması): aynı sanatçının çok listede tekrarı
+    bağımsız örnek sayılmaz. Aralık: sanatçı kümeleri üzerinde yeniden örnekleme (tohumlu)."""
+    pts = [
+        (sum(a for a, _ in v) / len(v), sum(b for _, b in v) / len(v)) for v in by_artist.values()
+    ]
+    rho, n = _corr(pts)
+    if n < 3 or rho is None:
+        return rho, n, None, None
+    rng = random.Random(seed)
+    draws = []
+    for _ in range(boot):
+        r = _corr([pts[rng.randrange(n)] for _ in range(n)])[0]
+        if r is not None:
+            draws.append(r)
+    if not draws:
+        return rho, n, None, None
+    draws.sort()
+    return rho, n, draws[int(0.025 * (len(draws) - 1))], draws[int(0.975 * (len(draws) - 1))]
+
+
+def diagnose_score(
+    items: Iterable[EvalItem], votes: Iterable[SourcedVote], degree: Mapping[int, int]
+) -> Diagnosis:
+    """`degree`: sanatçının ARTIST_EDGE'deki GELEN kenar sayısı (hub ölçüsü; giden kenar
+    kaynak başına ~20'ye kırpıldığı için ayırt edici değildir). Fresh slotu dışarıda."""
+    by_artist: dict[int, list[SourcedVote]] = {}
+    for v in sorted(votes, key=lambda v: v.id):
+        by_artist.setdefault(v.artist_id, []).append(v)
+    rows: list[tuple[float, float, str, int]] = []  # skor, oy, kaynak sınıfı, derece
+    exposure: list[tuple[float, bool]] = []
+    groups: dict[str, dict[int, list[tuple[float, float]]]] = {}
+    for it in items:
+        if it.slot == "fresh":
+            continue
+        later = [v for v in by_artist.get(it.artist_id, []) if v.created_at > it.list_created_at]
+        exposure.append((it.score, bool(later)))
+        if later:
+            last = later[-1]
+            deg = degree.get(it.artist_id, 0)
+            rows.append((it.score, float(last.vote), _source_class(last.source), deg))
+            for g in ("tümü", it.slot):
+                groups.setdefault(g, {}).setdefault(it.artist_id, []).append(
+                    (it.score, float(last.vote))
+                )
+    d = Diagnosis()
+    for g in ("tümü", "familiar", "unheard", "explore"):
+        if g in groups:
+            d.dedup[g] = dedup_corr(groups[g])
+    for cls in ("keşif", "kütüphane", "bilinmeyen"):
+        sub = [(s, v) for s, v, c, _ in rows if c == cls]
+        if sub:
+            d.by_source[cls] = _corr(sub)
+    d.score_degree = _corr([(s, float(g)) for s, _, _, g in rows])
+    d.degree_vote = _corr([(float(g), v) for _, v, _, g in rows])
+    if rows:
+        ds = sorted(g for *_, g in rows)
+        med = (ds[(len(ds) - 1) // 2] + ds[len(ds) // 2]) / 2
+        d.degree_median = med
+        d.low_degree = _corr([(s, v) for s, v, _, g in rows if g <= med])
+        d.high_degree = _corr([(s, v) for s, v, _, g in rows if g > med])
+    exposure.sort(key=lambda e: e[0])
+    half = len(exposure) // 2
+    bottom, top = exposure[:half], exposure[half:]
+    d.voted_bottom = (sum(1 for _, v in bottom if v), len(bottom))
+    d.voted_top = (sum(1 for _, v in top if v), len(top))
+    return d
+
+
+def format_diagnosis(d: Diagnosis, min_sample: int) -> list[str]:
+    def c(stat: CorrStat) -> str:
+        rho, n = stat
+        warn = " (yetersiz veri)" if n < min_sample else ""
+        return f"ρ {'—' if rho is None else f'{rho:+.2f}'} (n={n}){warn}"
+
+    lines = ["Skor ↔ oy tanısı (fresh hariç, salt okunur):"]
+    for cls, stat in d.by_source.items():
+        lines.append(f"  son oyun kaynağı {cls:<10} {c(stat)}")
+    lines.append(f"  skor ↔ gelen kenar sayısı (hub) {c(d.score_degree)}")
+    lines.append(f"  gelen kenar sayısı ↔ oy {c(d.degree_vote)}")
+    med = "—" if d.degree_median is None else f"{d.degree_median:g}"
+    lines.append(f"  skor ↔ oy, düşük derece (<= {med}) {c(d.low_degree)}")
+    lines.append(f"  skor ↔ oy, yüksek derece (> {med}) {c(d.high_degree)}")
+    for g, (rho, n, lo, hi) in d.dedup.items():
+        ci = "" if lo is None or hi is None else f" %95 aralık [{lo:+.2f}, {hi:+.2f}]"
+        warn = " (yetersiz veri)" if n < min_sample else ""
+        txt = "—" if rho is None else f"{rho:+.2f}"
+        lines.append(
+            f"  tekilleştirilmiş (sanatçı başına 1) {g:<8} ρ {txt} (n={n} sanatçı){ci}{warn}"
+        )
+    (tv, tn), (bv, bn) = d.voted_top, d.voted_bottom
+    lines.append(
+        f"  liste sonrası oylanma payı: skor üst yarı {_pct(tv / tn if tn else None)} "
+        f"({tv}/{tn}), alt yarı {_pct(bv / bn if bn else None)} ({bv}/{bn})"
+    )
+    return lines

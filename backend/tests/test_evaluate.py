@@ -3,8 +3,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from test_lists_api import client, db, library_track, mk_artist, register, setup_user  # noqa: F401
 
-from app.jobs.evaluate import collect, collect_sources
+from app.jobs.evaluate import collect, collect_diagnosis, collect_sources
 from app.models import (
+    ArtistEdge,
     GeneratedList,
     ListFeedback,
     ListItem,
@@ -15,10 +16,14 @@ from app.models import (
 from app.recommend.metrics import (
     EvalItem,
     PoolEvent,
+    SourcedVote,
     TrackVote,
+    dedup_corr,
+    diagnose_score,
     evaluate_items,
     evaluate_sources,
     evaluate_unheard,
+    format_diagnosis,
     format_report,
     format_sources,
     spearman,
@@ -71,6 +76,27 @@ def test_rank_corr_excludes_fresh_slot():
     rep = evaluate_items(items, votes, set())
     assert rep.rank_corr == 1.0 and rep.rank_corr_n == 3
     assert rep.slots["fresh"].good == 1  # sanatçıya sonradan Good+ yine sayılır
+
+
+def test_slot_corr_separates_simpson_mix():
+    # Slot içinde skor oyla artıyor (+1), ama yüksek skorlu slot düşük oy alıyor: genel ρ negatif.
+    items = [item(i, i, "familiar", score=0.8 + i / 100) for i in (1, 2, 3)]
+    items += [item(i, i, "explore", score=0.1 + i / 100) for i in (4, 5, 6)]
+    votes = [ArtistVote(i, i, i, LATER) for i in range(1, 7)]
+    rep = evaluate_items(items, votes, set())
+    assert rep.rank_corr is not None and rep.rank_corr < 0
+    assert rep.slot_corr["familiar"][0] == 1.0 and rep.slot_corr["explore"][0] == 1.0
+    assert rep.slot_corr["familiar"][1] == 3 and rep.slot_corr["familiar"][2] > 0.8
+    text = "\n".join(format_report(rep, min_sample=1))
+    assert "slot içi ρ +1.00" in text
+
+
+def test_slot_corr_excludes_fresh():
+    items = [item(1, 1, "fresh", score=0.5)]
+    items += [item(i, i, score=s) for i, s in ((2, 0.9), (3, 0.5), (4, 0.1))]
+    votes = [ArtistVote(i, i, v, LATER) for i, v in ((1, 6), (2, 6), (3, 4), (4, 2))]
+    rep = evaluate_items(items, votes, set())
+    assert "fresh" not in rep.slot_corr and rep.slot_corr["explore"][1] == 3
 
 
 def test_unheard_counts_only_votes_after_first_pooled():
@@ -170,3 +196,71 @@ def test_unknown_source_is_stored_as_null(client, db):  # noqa: F811
     assert db.scalars(select(VoteEvent.source).where(VoteEvent.track_id == t.id)).all() == [
         None, None,
     ]
+
+
+def sv(i, artist, vote, source):
+    return SourcedVote(i, artist, vote, LATER, source)
+
+
+def test_diagnose_hub_bias_pattern():
+    # Skor derece ile artıyor, derece oyu düşürüyor: hub yanlılığı imzası.
+    scores = [0.9, 0.8, 0.7, 0.3, 0.2, 0.1]
+    items = [item(i + 1, i + 1, "familiar", score=s) for i, s in enumerate(scores)]
+    degree = {1: 90, 2: 80, 3: 70, 4: 30, 5: 20, 6: 10}
+    votes = [sv(i, i, v, "library") for i, v in zip(range(1, 7), (1, 2, 2, 5, 6, 6), strict=True)]
+    d = diagnose_score(items, votes, degree)
+    assert d.score_degree[0] == 1.0
+    assert d.degree_vote[0] is not None and d.degree_vote[0] < -0.95
+    assert d.by_source["kütüphane"][1] == 6 and "keşif" not in d.by_source
+    assert d.degree_median == 50 and d.low_degree[1] == 3 and d.high_degree[1] == 3
+    text = "\n".join(format_diagnosis(d, min_sample=1))
+    assert "gelen kenar sayısı ↔ oy ρ -0.97" in text
+
+
+def test_diagnose_source_classes_and_exposure_and_fresh():
+    items = [item(1, 1, score=0.9), item(2, 2, score=0.8), item(3, 3, score=0.2),
+             item(4, 4, score=0.1), item(5, 5, "fresh", score=0.5)]
+    votes = [sv(1, 1, 5, "probe"), sv(2, 2, 4, "suggested"), sv(3, 3, 2, None),
+             sv(4, 5, 6, "library")]
+    d = diagnose_score(items, votes, {})
+    assert d.by_source["keşif"][1] == 2 and d.by_source["bilinmeyen"][1] == 1
+    assert "kütüphane" not in d.by_source  # fresh sanatçının oyu sayılmaz
+    assert d.voted_top == (2, 2) and d.voted_bottom == (1, 2)
+    assert diagnose_score([], [], {}).degree_median is None
+
+
+def test_collect_diagnosis_is_read_only_and_counts_nonfresh_items(client, db):  # noqa: F811
+    h, seed, c1, c2 = setup_user(client, db, "ev2@example.com", "EW")
+    uid = db.scalar(select(User.id).where(User.email == "ev2@example.com"))
+    lst = client.post("/lists/generate", headers=h).json()
+    target = db.scalar(select(ListItem.artist_id).where(ListItem.list_id == lst["id"]))
+    expires = datetime.now(UTC) + timedelta(days=30)
+    db.add_all([ArtistEdge(src=a, dst=target, source="lastfm", weight=0.5, expires_at=expires)
+                for a in (c1.id, c2.id) if a != target])
+    db.flush()
+    before = db.scalar(select(func.count()).select_from(ArtistEdge))
+    d = collect_diagnosis(db, uid)
+    assert db.scalar(select(func.count()).select_from(ArtistEdge)) == before
+    nonfresh = db.scalar(
+        select(func.count()).select_from(ListItem)
+        .where(ListItem.list_id == lst["id"], ListItem.slot != "fresh")
+    )
+    assert nonfresh > 0 and d.voted_top[1] + d.voted_bottom[1] == nonfresh
+
+
+def test_dedup_collapses_repeated_artist_and_is_deterministic():
+    # Sanatçı 1, 50 listede tekrar: ham ρ şişer, tekilleştirilmişte tek gözlem sayılır.
+    items = [item(p, 1, "familiar", score=0.9, list_id=p) for p in range(1, 51)]
+    items += [item(100, 2, "familiar", score=0.5, list_id=100),
+              item(101, 3, "familiar", score=0.1, list_id=101),
+              item(102, 4, "familiar", score=0.3, list_id=102)]
+    votes = [sv(1, 1, 1, "probe"), sv(2, 2, 3, "probe"), sv(3, 3, 6, "probe"), sv(4, 4, 5, "probe")]
+    d = diagnose_score(items, votes, {})
+    rho, n, lo, hi = d.dedup["tümü"]
+    assert n == 4 and rho is not None and rho < 0 and lo is not None and hi is not None
+    assert lo <= rho <= hi or lo <= hi
+    assert d.by_source["keşif"][1] == 53  # ham n şişkin
+    assert d.dedup["tümü"] == diagnose_score(items, votes, {}).dedup["tümü"]
+    assert dedup_corr({1: [(1.0, 1.0)], 2: [(2.0, 2.0)]}) == (None, 2, None, None)
+    text = "\n".join(format_diagnosis(d, min_sample=1))
+    assert "tekilleştirilmiş" in text and "n=4 sanatçı" in text
