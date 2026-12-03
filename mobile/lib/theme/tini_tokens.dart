@@ -40,7 +40,7 @@ abstract final class TiniVote {
 
 /// Tasarım tokenları: yüzey rolleri, oy/slot/servis renkleri, tipografi, yarıçap ve boşluk.
 /// Ekran kodunda sabit renk, yazı boyu veya yarıçap yazılmaz; hepsi buradan gelir.
-/// Yüzey rolleri galaksi paletine (koyu) ve lavanta paletine (açık) eşlenir.
+/// Yüzey rolleri gün batımı paletine eşlenir: koyuda mürdüm, açıkta şeftali.
 @immutable
 class TiniTokens extends ThemeExtension<TiniTokens> {
   const TiniTokens({
@@ -78,13 +78,13 @@ class TiniTokens extends ThemeExtension<TiniTokens> {
     bg: TiniCosmicColors.dark.scaffold,
     surface1: TiniCosmicColors.dark.card,
     surface2: TiniCosmicColors.dark.raised,
-    sheet: const Color(0xFF131316),
+    sheet: const Color(0xFF221322),
     line: const Color(0x14FFFFFF),
-    text: const Color(0xFFF6F4FB),
+    text: const Color(0xFFFBF3F5),
     muted: TiniCosmicColors.dark.textSecondary,
     muted2: TiniCosmicColors.dark.textTertiary,
-    tabBar: const Color(0xE6050309),
-    miniPlayer: const Color(0xF516131F),
+    tabBar: const Color(0xE6140A14),
+    miniPlayer: const Color(0xF5261627),
     scrim: const Color(0x99000000),
   );
 
@@ -92,21 +92,31 @@ class TiniTokens extends ThemeExtension<TiniTokens> {
     bg: TiniCosmicColors.light.scaffold,
     surface1: TiniCosmicColors.light.card,
     surface2: TiniCosmicColors.light.raised,
-    sheet: const Color(0xFFFBF8FF),
+    sheet: const Color(0xFFFFFAF7),
     line: const Color(0x14000000),
-    text: const Color(0xFF1B1530),
+    text: const Color(0xFF2A1420),
     muted: TiniCosmicColors.light.textSecondary,
     muted2: TiniCosmicColors.light.textTertiary,
-    tabBar: const Color(0xE6F3EEFC),
+    tabBar: const Color(0xE6FFF6F1),
     miniPlayer: const Color(0xF5FFFFFF),
     scrim: const Color(0x66000000),
   );
 
   // --- Marka ---
-  /// Marka gradyanı = Efsane gradyanı; yalnızca logo, etkin sekme simgesi, ilerleme
-  /// çubukları, avatar ve Efsane düğmesinde kullanılır.
-  static const brandGradient = TiniVote.efsaneGradient;
-  static const activeTab = Color(0xFFFF6FD0);
+  /// Mercandan kehribara; Efsane gradyanından ayrıdır (açısı aynı). Logo, ilerleme
+  /// çubukları ve önizleme düğmesinde kullanılır.
+  static const brandGradient = LinearGradient(
+    begin: Alignment(-0.866, -0.5),
+    end: Alignment(0.866, 0.5),
+    colors: [Color(0xFFFF6B6B), Color(0xFFFFB84D)],
+  );
+  static const activeTab = Color(0xFFE0603F);
+
+  /// Marka gradyanı üstündeki metin ve simge.
+  static const onBrand = Color(0xFF2A0F1E);
+
+  /// Birincil düğme gradyanının açık temadaki koyu ucu (beyaz yazı okunur).
+  static const buttonTailLight = Color(0xFF8A2F5A);
 
   // --- Slot renkleri ---
   static const slotFit = Color(0xFF3DD9B5);
@@ -128,26 +138,26 @@ class TiniTokens extends ThemeExtension<TiniTokens> {
   // --- Yüzey efektleri (ortak gölge, nebula, yıldız tozu) ---
   static const shadowDeep = Color(0x99000000);
   static const shadowDeeper = Color(0xCC000000);
-  static const shadowTintLight = Color(0xFF4A3A8C);
-  static const nebulaTopDark = Color(0xFF4B1F8C);
-  static const nebulaBottomDark = Color(0xFF7A1B6B);
-  static const nebulaTopLight = Color(0xFFB9A4E8);
-  static const nebulaBottomLight = Color(0xFFF2B5D4);
-  static const starDark = Color(0xFFE9DEFF);
-  static const starLight = Color(0xFF8B6FD6);
+  static const shadowTintLight = Color(0xFF8A3A3A);
+  static const nebulaTopDark = Color(0xFF6B1F4F);
+  static const nebulaBottomDark = Color(0xFF8A3A22);
+  static const nebulaTopLight = Color(0xFFF5C0A8);
+  static const nebulaBottomLight = Color(0xFFF7D9A0);
+  static const starDark = Color(0xFFFFE6D6);
+  static const starLight = Color(0xFFC9705A);
   static const lightCardTop = Color(0xFFFFFFFF);
-  static const lightCardBottom = Color(0xFFFAF8FF);
-  static const lightAccent = Color(0xFF6750A4);
-  static const onLightFill = Color(0xFF1B1030);
+  static const lightCardBottom = Color(0xFFFFFAF7);
+  static const lightAccent = Color(0xFFA8433A);
+  static const onLightFill = Color(0xFF2A1420);
   static const pink = Color(0xFFE0479E);
 
   // Günün şarkısı kartı (keşfet kahramanı)
-  static const heroFillDark = [Color(0xFF3E1F5E), Color(0xFF2A143D)];
-  static const heroFillLight = [Color(0xFFF1EAFF), Color(0xFFE2D6FA)];
+  static const heroFillDark = [Color(0xFF4A1F3A), Color(0xFF2E1228)];
+  static const heroFillLight = [Color(0xFFFFEDE4), Color(0xFFFBDCCD)];
   static const heroEdgeDarkHi = Color(0xFFE8C98A);
-  static const heroEdgeDarkLo = Color(0xFFB9A4E8);
+  static const heroEdgeDarkLo = Color(0xFFE8A48C);
   static const heroEdgeLightHi = Color(0xFFB08A3E);
-  static const heroEdgeLightLo = Color(0xFF8E73D0);
+  static const heroEdgeLightLo = Color(0xFFC8735A);
 
   // Spotify bağlantı vurgusu: koyuda marka yeşili, açıkta okunur koyu ton
   static const spotifyOnLight = Color(0xFF138A3D);

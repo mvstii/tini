@@ -8,6 +8,12 @@ Son güncelleme: 3 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
 
+## Gün Batımı paleti (3 Aralık 2026, dal `feat/palette-sunset`, PR-C)
+
+- Yalnız mobil, sürüm 0.4.5+13: koyu mürdüm zemin, mercan→kehribar marka gradyanı (üstünde koyu `onBrand`), açık tema sıcak krem; Android/iOS açılış ekranı aynı zeminde. Oy (1–6), efsane, slot ve servis renkleri değişmedi.
+- 4 golden görüntü yeni zeminle yenilendi; kontrast `test/palette_test.dart` ile sınanıyor.
+- Test: 243 mobil; `analyze` temiz; release APK derlendi. Doğrulanmadı: cihazda görünüm ve açılış ekranı. Açık temada yeşil "Sana uyan" yazısı soluk.
+
 ## Akıcılık (3 Aralık 2026, dal `fix/queue-smoothness`, PR-B)
 
 - Mobil: GET istekleri 429'da da `Retry-After`'a uyarak (≤10 sn) bir kez yeniden denenir; oylama kuyruğu 429 / `Retry-After`'lı 503'te hata göstermeden bekler (en çok 30 sn aralıkla, ekran açık kaldıkça sürer). Sunucunun döndürüp istemcinin süzdüğü kartlar sonraki `recent`'e girer.

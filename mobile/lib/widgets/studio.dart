@@ -320,12 +320,14 @@ class _StudioButtonState extends State<StudioButton> {
     final enabled = widget.onPressed != null && !widget.busy;
     final lit = enabled && (_down || _hover);
     final radius = BorderRadius.circular(widget.dense ? TiniTokens.rMd : TiniTokens.rCard);
+    // Koyuda marka mercanına, açıkta koyu güle doğru.
+    final tail = isDark ? TiniTokens.brandGradient.colors.first : TiniTokens.buttonTailLight;
     final gradient = [
       scheme.primary,
-      Color.lerp(scheme.primary, TiniTokens.pink, 0.35)!,
-      Color.lerp(scheme.primary, TiniTokens.pink, 0.75)!,
+      Color.lerp(scheme.primary, tail, 0.35)!,
+      Color.lerp(scheme.primary, tail, 0.75)!,
     ];
-    // Karanlık temada birincil renk açık lavantadır; beyaz yazı okunmaz. Gradyanın en açık
+    // Karanlık temada birincil renk açık şeftalidir; beyaz yazı okunmaz. Gradyanın en açık
     // ucuna göre kontrastı yüksek olan yazı rengi seçilir.
     final lightest = gradient.reduce((a, b) => a.computeLuminance() >= b.computeLuminance() ? a : b);
     const dark = TiniTokens.onLightFill;
