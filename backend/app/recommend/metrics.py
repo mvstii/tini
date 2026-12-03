@@ -4,6 +4,7 @@ Liste öğesinin sonucu, sanatçısına liste tarihinden sonra verilen son oydur
 aynı tanım). Örnek sayıları her zaman raporlanır; `min_sample` altındaki oranlar güvenilmez
 sayılır (rapor "yetersiz veri" der).
 """
+import random
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -378,6 +379,9 @@ class SourcedVote:
 
 DISCOVERY_SOURCES = frozenset({"suggested", "probe", "joker"})
 CorrStat = tuple[float | None, int]  # (Spearman, n)
+DedupStat = tuple[float | None, int, float | None, float | None]  # (ρ, sanatçı sayısı, alt, üst)
+BOOTSTRAP_N = 500  # tanı ölçümü sabiti (algoritma parametresi değil)
+BOOTSTRAP_SEED = 0
 
 
 @dataclass
@@ -392,6 +396,8 @@ class Diagnosis:
     degree_median: float | None = None
     voted_top: tuple[int, int] = (0, 0)  # skoru üst yarıdaki öğelerde (oylanan, toplam)
     voted_bottom: tuple[int, int] = (0, 0)
+    # grup (tümü + slot) -> sanatçı bazında tekilleştirilmiş ρ ve küme bootstrap %95 aralığı
+    dedup: dict[str, DedupStat] = field(default_factory=dict)
 
 
 def _source_class(source: str | None) -> str:
@@ -404,6 +410,31 @@ def _corr(rows: list[tuple[float, float]]) -> CorrStat:
     return spearman([a for a, _ in rows], [b for _, b in rows]), len(rows)
 
 
+def dedup_corr(
+    by_artist: Mapping[int, list[tuple[float, float]]],
+    boot: int = BOOTSTRAP_N,
+    seed: int = BOOTSTRAP_SEED,
+) -> DedupStat:
+    """Her sanatçı tek gözlem (skor ve oy ortalaması): aynı sanatçının çok listede tekrarı
+    bağımsız örnek sayılmaz. Aralık: sanatçı kümeleri üzerinde yeniden örnekleme (tohumlu)."""
+    pts = [
+        (sum(a for a, _ in v) / len(v), sum(b for _, b in v) / len(v)) for v in by_artist.values()
+    ]
+    rho, n = _corr(pts)
+    if n < 3 or rho is None:
+        return rho, n, None, None
+    rng = random.Random(seed)
+    draws = []
+    for _ in range(boot):
+        r = _corr([pts[rng.randrange(n)] for _ in range(n)])[0]
+        if r is not None:
+            draws.append(r)
+    if not draws:
+        return rho, n, None, None
+    draws.sort()
+    return rho, n, draws[int(0.025 * (len(draws) - 1))], draws[int(0.975 * (len(draws) - 1))]
+
+
 def diagnose_score(
     items: Iterable[EvalItem], votes: Iterable[SourcedVote], degree: Mapping[int, int]
 ) -> Diagnosis:
@@ -414,6 +445,7 @@ def diagnose_score(
         by_artist.setdefault(v.artist_id, []).append(v)
     rows: list[tuple[float, float, str, int]] = []  # skor, oy, kaynak sınıfı, derece
     exposure: list[tuple[float, bool]] = []
+    groups: dict[str, dict[int, list[tuple[float, float]]]] = {}
     for it in items:
         if it.slot == "fresh":
             continue
@@ -423,7 +455,14 @@ def diagnose_score(
             last = later[-1]
             deg = degree.get(it.artist_id, 0)
             rows.append((it.score, float(last.vote), _source_class(last.source), deg))
+            for g in ("tümü", it.slot):
+                groups.setdefault(g, {}).setdefault(it.artist_id, []).append(
+                    (it.score, float(last.vote))
+                )
     d = Diagnosis()
+    for g in ("tümü", "familiar", "unheard", "explore"):
+        if g in groups:
+            d.dedup[g] = dedup_corr(groups[g])
     for cls in ("keşif", "kütüphane", "bilinmeyen"):
         sub = [(s, v) for s, v, c, _ in rows if c == cls]
         if sub:
@@ -458,6 +497,13 @@ def format_diagnosis(d: Diagnosis, min_sample: int) -> list[str]:
     med = "—" if d.degree_median is None else f"{d.degree_median:g}"
     lines.append(f"  skor ↔ oy, düşük derece (<= {med}) {c(d.low_degree)}")
     lines.append(f"  skor ↔ oy, yüksek derece (> {med}) {c(d.high_degree)}")
+    for g, (rho, n, lo, hi) in d.dedup.items():
+        ci = "" if lo is None or hi is None else f" %95 aralık [{lo:+.2f}, {hi:+.2f}]"
+        warn = " (yetersiz veri)" if n < min_sample else ""
+        txt = "—" if rho is None else f"{rho:+.2f}"
+        lines.append(
+            f"  tekilleştirilmiş (sanatçı başına 1) {g:<8} ρ {txt} (n={n} sanatçı){ci}{warn}"
+        )
     (tv, tn), (bv, bn) = d.voted_top, d.voted_bottom
     lines.append(
         f"  liste sonrası oylanma payı: skor üst yarı {_pct(tv / tn if tn else None)} "

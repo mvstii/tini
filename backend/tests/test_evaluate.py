@@ -18,6 +18,7 @@ from app.recommend.metrics import (
     PoolEvent,
     SourcedVote,
     TrackVote,
+    dedup_corr,
     diagnose_score,
     evaluate_items,
     evaluate_sources,
@@ -245,3 +246,21 @@ def test_collect_diagnosis_is_read_only_and_counts_nonfresh_items(client, db):  
         .where(ListItem.list_id == lst["id"], ListItem.slot != "fresh")
     )
     assert nonfresh > 0 and d.voted_top[1] + d.voted_bottom[1] == nonfresh
+
+
+def test_dedup_collapses_repeated_artist_and_is_deterministic():
+    # Sanatçı 1, 50 listede tekrar: ham ρ şişer, tekilleştirilmişte tek gözlem sayılır.
+    items = [item(p, 1, "familiar", score=0.9, list_id=p) for p in range(1, 51)]
+    items += [item(100, 2, "familiar", score=0.5, list_id=100),
+              item(101, 3, "familiar", score=0.1, list_id=101),
+              item(102, 4, "familiar", score=0.3, list_id=102)]
+    votes = [sv(1, 1, 1, "probe"), sv(2, 2, 3, "probe"), sv(3, 3, 6, "probe"), sv(4, 4, 5, "probe")]
+    d = diagnose_score(items, votes, {})
+    rho, n, lo, hi = d.dedup["tümü"]
+    assert n == 4 and rho is not None and rho < 0 and lo is not None and hi is not None
+    assert lo <= rho <= hi or lo <= hi
+    assert d.by_source["keşif"][1] == 53  # ham n şişkin
+    assert d.dedup["tümü"] == diagnose_score(items, votes, {}).dedup["tümü"]
+    assert dedup_corr({1: [(1.0, 1.0)], 2: [(2.0, 2.0)]}) == (None, 2, None, None)
+    text = "\n".join(format_diagnosis(d, min_sample=1))
+    assert "tekilleştirilmiş" in text and "n=4 sanatçı" in text
