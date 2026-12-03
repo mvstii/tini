@@ -4,10 +4,10 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from test_queue_cpu_cache import RCFG, _graph, _row
 
 from app.profile import active_service
 from app.recommend import diverse, service
-from tests.test_queue_cpu_cache import RCFG, _graph, _row
 
 THREADS = 4
 WAIT = 5  # yalnız hata durumunda dolar; başarılı koşuda hiçbir bekleme süreye bağlı değil
