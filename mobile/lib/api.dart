@@ -403,9 +403,35 @@ class Api {
     return body['authorize_url'] as String;
   }
 
-  Future<ImportResult> importLibrary() async {
-    final body = await _send('POST', '/library/import');
-    return ImportResult(body['imported'] as int, body['skipped'] as int);
+  /// Kütüphaneyi içe aktarır. Sunucu işi arka planda yürütür (202); biz durumu yoklarız, böylece
+  /// uzun Spotify okumaları tek isteğin zaman aşımına takılmaz. Eski sunucu doğrudan sonuç
+  /// (200) döner; o da desteklenir.
+  Future<ImportResult> importLibrary({
+    Duration pollInterval = const Duration(seconds: 2),
+    Duration maxWait = const Duration(minutes: 3),
+  }) async {
+    final started = await _send('POST', '/library/import?background=true');
+    if (started['imported'] is int) {
+      return ImportResult(started['imported'] as int, started['skipped'] as int);
+    }
+    final deadline = DateTime.now().add(maxWait);
+    while (DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(pollInterval);
+      final st = await _send('GET', '/library/import/status');
+      switch (st['status']) {
+        case 'done':
+          return ImportResult(st['imported'] as int, st['skipped'] as int);
+        case 'error':
+          final secs = st['retry_after'] as int?;
+          throw ApiException(
+              (st['code'] as int?) ?? 503, (st['detail'] as String?) ?? 'Kütüphane içe aktarılamadı',
+              kind: ApiFailure.server, retryAfter: secs == null ? null : Duration(seconds: secs));
+        case 'idle': // sunucu yeniden başladı ve işi unuttu: yeniden başlat
+          await _send('POST', '/library/import?background=true');
+      }
+    }
+    throw ApiException(503, 'Kütüphane içe aktarma uzun sürüyor, biraz sonra tekrar dene',
+        kind: ApiFailure.server);
   }
 
   /// `recent`: istemcide zaten olan parçalar (son oylar + bekleyen kartlar, eskiden yeniye);

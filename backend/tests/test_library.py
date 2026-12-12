@@ -227,3 +227,120 @@ def test_import_spotify_503_maps_to_503_with_retry_after(client, db):
     assert r.status_code == 503
     assert r.headers["Retry-After"] == "17"
     assert "tekrar dene" in r.json()["detail"]
+
+
+class _KeepOpen:
+    """Test oturumunu `with` çıkışında kapatmadan verir (savepoint geri alınmasın)."""
+
+    def __init__(self, s):
+        self.s = s
+
+    def __enter__(self):
+        return self.s
+
+    def __exit__(self, *a):
+        return False
+
+
+@pytest.fixture(autouse=False)
+def clean_jobs():
+    lib_mod._jobs.clear()
+    yield
+    lib_mod._jobs.clear()
+
+
+def _spotify_http():
+    return httpx.Client(transport=httpx.MockTransport(_spotify))
+
+
+def test_run_import_job_stores_and_marks_done(db, clean_jobs):
+    u = _user(db)
+    gen = lib_mod._start_job(u.id)
+    assert gen is not None
+    lib_mod.run_import_job(
+        u.id, "spotify", "AT", TTL, session_factory=lambda: _KeepOpen(db),
+        http=_spotify_http(), gen=gen,
+    )
+    assert lib_mod._job_view(lib_mod._jobs[u.id]) == {"status": "done", "imported": 1, "skipped": 0}
+    assert db.scalar(
+        select(func.count()).select_from(UserTrackMeta).where(UserTrackMeta.user_id == u.id)
+    ) == 1
+
+
+def test_run_import_job_upstream_error_marks_error(db, clean_jobs):
+    u = _user(db)
+    gen = lib_mod._start_job(u.id)
+    bad = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503)))
+    lib_mod.run_import_job(
+        u.id, "spotify", "AT", TTL, session_factory=lambda: _KeepOpen(db), http=bad, gen=gen
+    )
+    view = lib_mod._job_view(lib_mod._jobs[u.id])
+    assert view["status"] == "error" and "Kütüphane içe aktarılamadı" in view["detail"]
+    assert view["code"] == 503 and view["retry_after"] >= 1
+
+
+def test_run_import_job_auth_denied_reports_409(db, clean_jobs):
+    u = _user(db)
+    gen = lib_mod._start_job(u.id)
+    bad = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401)))
+    lib_mod.run_import_job(
+        u.id, "spotify", "AT", TTL, session_factory=lambda: _KeepOpen(db), http=bad, gen=gen
+    )
+    assert lib_mod._jobs[u.id]["code"] == 409
+
+
+def test_enrich_failure_does_not_override_done(db, clean_jobs, monkeypatch):
+    u = _user(db)
+    gen = lib_mod._start_job(u.id)
+
+    class _S:
+        musicbrainz_contact = "x@y.z"
+
+    monkeypatch.setattr(lib_mod, "get_settings", lambda: _S())
+    monkeypatch.setattr(lib_mod, "run_background", lambda: 1 / 0)
+    lib_mod.run_import_job(
+        u.id, "spotify", "AT", TTL, session_factory=lambda: _KeepOpen(db),
+        http=_spotify_http(), gen=gen,
+    )
+    assert lib_mod._jobs[u.id]["status"] == "done"
+
+
+def test_start_job_blocks_duplicates_until_stale(clean_jobs):
+    import uuid as _uuid
+
+    uid = _uuid.uuid4()
+    g1 = lib_mod._start_job(uid)
+    assert g1 is not None
+    assert lib_mod._start_job(uid) is None
+    lib_mod._jobs[uid]["started"] -= lib_mod._JOB_STALE_SECONDS + 1  # çökmüş iş
+    g2 = lib_mod._start_job(uid)
+    assert g2 is not None and g2 != g1
+    lib_mod._finish_job(uid, g1, status="done", imported=9, skipped=0)  # eski iş geç bitti
+    assert lib_mod._jobs[uid]["status"] == "running"  # yeni işin durumunu ezmez
+    lib_mod._finish_job(uid, g2, status="done", imported=1, skipped=0)
+    assert lib_mod._start_job(uid) is not None  # bitmiş iş yenisini engellemez
+
+
+def test_import_background_returns_202_and_status(client, db, clean_jobs, monkeypatch):
+    from app.models import User
+
+    calls = []
+    monkeypatch.setattr(lib_mod, "run_import_job", lambda *a, **k: calls.append(a))
+    h, _ = _login(client)
+    assert client.get("/library/import/status").status_code == 401
+    assert client.get("/library/import/status", headers=h).json() == {"status": "idle"}
+    uid = db.scalars(select(User.id).where(User.email == "ep@example.com")).one()
+    db.add(
+        ServiceConnection(
+            user_id=uid, service="spotify", external_user_id="u",
+            access_token_enc=encrypt_value(KEY, "AT"),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    db.flush()
+    r = client.post("/library/import?background=true", headers=h)
+    assert r.status_code == 202 and r.json() == {"status": "running"}
+    assert client.get("/library/import/status", headers=h).json() == {"status": "running"}
+    # çift başlatma ikinci iş üretmez
+    assert client.post("/library/import?background=true", headers=h).status_code == 202
+    assert len(calls) == 1
