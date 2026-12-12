@@ -1,12 +1,20 @@
 # Tını — Güncel Durum
 
-Son güncelleme: 3 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
+Son güncelleme: 13 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 
 ## Özet
 
 - **Faz:** Faz 0–5 tamamlandı (Faz 5 kapısı 1 Kasım 2026). Faz 6 kapısı gevşetilerek kapatıldı (2 Kasım 2026, `v0.1.0-mvp`; ayrıntı S5/S6). Sıradaki: Faz 7 (genel UI incelemesi, hesap silme, Apple/Google girişi, gizlilik/KVKK, mağaza; öncesinde Last.fm ticari izni). Faz 6 planı `docs/FAZ6_PLAN.md` (onaylandı 2 Kasım 2026; ücretli hiçbir şey yayın öncesine kadar yapılmaz: barındırma = makine + ücretsiz ngrok tüneli, testçiler Android/APK). Açık kalemler: sanatçı etiketleri, Last.fm izin e-postası (senin işin), Deezer/Apple MusicKit doğrulaması (Faz 7 öncesi).
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
+
+## Eşzamansız kütüphane içe aktarma (13 Aralık 2026, dal `feat/library-import-async`, PR-D, #144)
+
+- **Sorun:** uzun Spotify okumaları tek isteğin zaman aşımına takılıyordu.
+- **Backend:** `POST /library/import?background=true` 202 döner, iş arka planda koşar (kendi DB oturumu ve HTTP istemcisi; kullanıcı başına tek iş, nesil kimlikli, 600 sn sonra bayat sayılır). `GET /library/import/status` durumu verir; hata kaydı durum kodu ve Retry-After taşır (401/403 → 409, 429/5xx → 503). Parametresiz çağrı eski eşzamanlı yol; kurulu 0.4.5+13 bozulmaz. Zenginleştirme hatası "done"ı bozmaz.
+- **Mobil:** `importLibrary` başlatıp 2 sn aralıkla yoklar (en çok 3 dk); sunucu işi unutursa yeniden başlatır; eski sunucu yanıtını da kabul eder.
+- Şema değişikliği yok. **Sınır:** durum süreç içi bellekte, yalnız tek worker'da doğru (prod şu an tek). Kuyruk doldurma akışı yoklamayı 3 dk'ya kadar bekleyebilir.
+- Test: 250 mobil, backend CI'da geçti (DB'li testler yerelde koşmadı); ruff ve analyze temiz. Doğrulanmadı: cihazda yeni akış (yeni APK/IPA gerekir).
 
 ## Boş oylama kuyruğu (4 Aralık 2026, dal `fix/refill-deadlock`)
 
