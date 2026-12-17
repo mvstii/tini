@@ -29,7 +29,7 @@ from app.models import Artist, Track, User, UserTrackMeta
 from app.ratelimit import SlidingWindowLimiter, check_media_limit, get_media_limiter
 from app.sources.deezer import DeezerClient
 from app.sources.http import SourceClient, SourceError
-from app.sources.itunes import ITunesClient
+from app.sources.itunes import ITunesClient, reset_catalog_cache
 
 router = APIRouter()
 log = logging.getLogger("tini.preview")
@@ -51,10 +51,17 @@ def get_deezer(
     return DeezerClient(src, cfg.deezer_base_url)
 
 
+@lru_cache
+def get_itunes_limiter() -> SlidingWindowLimiter:
+    """Tüm kullanıcılar için ortak iTunes sınırı (dakikada `itunes_per_minute`)."""
+    return SlidingWindowLimiter(ArtworkSettings().itunes_per_minute, 60.0)
+
+
 def get_itunes(
     http: httpx.Client = Depends(get_http),
     cfg: ArtworkSettings = Depends(get_artwork_settings),
     gcfg: GraphSettings = Depends(get_graph_settings),
+    limiter: SlidingWindowLimiter = Depends(get_itunes_limiter),
 ) -> ITunesClient:
     # Yeniden deneme yok (limiter'a 1 vuruş = Apple'a 1 istek); UA nötr: iletişim bilgisi gitmez.
     src = SourceClient.from_settings(
@@ -64,7 +71,15 @@ def get_itunes(
         min_interval=0.0,
         source="itunes",
     )
-    return ITunesClient(src, cfg.itunes_base_url, cfg.itunes_country)
+    return ITunesClient(
+        src,
+        cfg.itunes_base_url,
+        cfg.itunes_country,
+        gate=lambda: _itunes_acquire(limiter),
+        cache_hours=cfg.itunes_catalog_cache_hours,
+        cache_max=cfg.itunes_catalog_cache_max,
+        miss_minutes=cfg.itunes_catalog_miss_minutes,
+    )
 
 
 def get_itunes_fetcher(
@@ -72,11 +87,6 @@ def get_itunes_fetcher(
 ) -> Callable[[str | None, str | None], tuple[str, str] | None]:
     return itunes.track_preview
 
-
-@lru_cache
-def get_itunes_limiter() -> SlidingWindowLimiter:
-    """Tüm kullanıcılar için ortak iTunes sınırı (dakikada `itunes_per_minute`)."""
-    return SlidingWindowLimiter(ArtworkSettings().itunes_per_minute, 60.0)
 
 
 # Süreç içi durum (tek işlemli MVP). Yalnız iTunes sonucu ve gerçek "bulunamadı" saklanır.
@@ -95,6 +105,7 @@ def reset_state() -> None:
         _cache.clear()
     with _block_lock:
         _deezer_blocked_until = 0.0
+    reset_catalog_cache()
 
 
 def _cache_get(key: tuple[str, int | None]) -> tuple[bool, tuple[str, str] | None]:

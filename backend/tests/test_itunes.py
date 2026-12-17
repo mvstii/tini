@@ -114,3 +114,107 @@ def test_karaoke_and_tribute_artists_rejected():
         assert pick_itunes({"results": [_row(name, "Song")]}, "Sade", "Song") is None
     # istenen sanatçı adının kendisi bu sözcüğü içeriyorsa elenmez
     assert pick_itunes({"results": [_row("Tribute", "Song")]}, "Tribute", "Song") is not None
+
+
+# --- Sanatçı kataloğu yedek yolu ---
+
+import httpx  # noqa: E402
+import pytest  # noqa: E402
+
+from app.sources.http import SourceClient, SourceError  # noqa: E402
+from app.sources.itunes import _catalog_cache, reset_catalog_cache  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _fresh_catalog_cache():
+    reset_catalog_cache()
+    yield
+    reset_catalog_cache()
+
+
+def _client(handler, gate=None):
+    calls = []
+
+    def wrapped(request):
+        calls.append(request.url)
+        return handler(request)
+
+    http = httpx.Client(transport=httpx.MockTransport(wrapped))
+    src = SourceClient(
+        http, user_agent="t", min_interval=0, max_retries=0, backoff_base=0, backoff_max=0,
+        sleep=lambda s: None,
+    )
+    return ITunesClient(src, "https://itunes.example", "TR", gate=gate), calls
+
+
+def _catalog_handler(artists, songs):
+    def handler(request):
+        q = request.url.params
+        if q.get("entity") == "musicArtist":
+            return httpx.Response(200, json={"results": artists})
+        if request.url.path.endswith("/lookup"):
+            return httpx.Response(200, json={"results": songs.get(q.get("id"), [])})
+        return httpx.Response(200, json={"resultCount": 0, "results": []})
+
+    return handler
+
+
+_WRAP = {"wrapperType": "artist", "artistName": "Frank Ocean", "artistId": 1}
+
+
+def test_fallback_finds_song_via_artist_catalog():
+    songs = {"1": [_WRAP, _row("Frank Ocean", "Nights", "https://a/nights.m4a")]}
+    c, calls = _client(_catalog_handler([{"artistName": "Frank Ocean", "artistId": 1}], songs))
+    assert c.track_preview("Frank Ocean", "Nights") == ("https://a/nights.m4a", "Nights")
+    assert len(calls) == 3
+
+
+def test_only_exact_artist_names_and_max_two_ids():
+    artists = [
+        {"artistName": "Frank Ocean (IT)", "artistId": 9},
+        {"artistName": "Frank Ocean", "artistId": 1},
+        {"artistName": "Frank Ocean", "artistId": 2},
+        {"artistName": "Frank Ocean", "artistId": 3},
+    ]
+    c, calls = _client(_catalog_handler(artists, {"2": [_row("Frank Ocean", "Nights")]}))
+    assert c.track_preview("Frank Ocean", "Nights") is not None
+    ids = [u.params["id"] for u in calls if u.path.endswith("/lookup")]
+    assert ids == ["1", "2"]
+
+
+def test_second_song_uses_cached_catalog():
+    songs = {"1": [_row("Frank Ocean", "Nights"), _row("Frank Ocean", "Ivy", "https://a/ivy.m4a")]}
+    c, calls = _client(_catalog_handler([{"artistName": "Frank Ocean", "artistId": 1}], songs))
+    assert c.track_preview("Frank Ocean", "Nights") is not None
+    n = len(calls)
+    assert c.track_preview("Frank Ocean", "Ivy") == ("https://a/ivy.m4a", "Ivy")
+    assert len(calls) == n + 1  # yalnız metin araması; katalog istekleri yok
+
+
+def test_gate_false_raises_and_does_not_cache():
+    c, calls = _client(
+        _catalog_handler([{"artistName": "Frank Ocean", "artistId": 1}], {}), gate=lambda: False
+    )
+    with pytest.raises(SourceError):
+        c.track_preview("Frank Ocean", "Nights")
+    assert len(calls) == 1
+    assert not _catalog_cache
+
+
+def test_unknown_artist_returns_none_and_caches_empty_catalog():
+    c, calls = _client(_catalog_handler([], {}))
+    assert c.track_preview("Nobody", "Song") is None
+    n = len(calls)
+    assert c.track_preview("Nobody", "Song") is None
+    assert len(calls) == n + 1
+    assert len(_catalog_cache) == 1
+
+
+def test_wrapper_ignored_and_karaoke_filtered_in_catalog():
+    songs = {"1": [
+        _WRAP,
+        _row("Frank Ocean Karaoke Band", "Nights", "https://a/karaoke.m4a"),
+        _row("Frank Ocean", "Nights", "https://a/real.m4a"),
+    ]}
+    c, _ = _client(_catalog_handler([{"artistName": "Frank Ocean", "artistId": 1}], songs))
+    assert c.track_preview("Frank Ocean", "Nights") == ("https://a/real.m4a", "Nights")
