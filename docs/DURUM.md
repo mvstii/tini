@@ -16,6 +16,7 @@ Son güncelleme: 18 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - **Koruma:** iTunes için genel hız sınırı (18/dk, kilit altında, yeniden deneme yok); sınır dolunca 429 değil Deezer'a düşülür. Deezer 403/503 verince 10 dk atlanır. Önbelleğe yalnız iTunes sonucu ve temiz "bulunamadı" girer (6 saat / 30 dk); Deezer imzalı URL'si ve kaynak hatası girmez.
 - **Eşleşme:** sanatçı kelime olarak içermeli, karaoke/tribute/cover sanatçıları elenir, başlık birebir eşleşen önce gelir (yoksa parantez/feat/"- Remastered" kırpılmış eşleşme).
 - **Bilinen sınırlar:** önbellek ve limit işçi başınadır (prod tek işçi). `deezer_id` yolu (yeni çıkan parça) hâlâ Deezer'a bağlı, Render'da boş dönebilir. iTunes'un Render IP'sinden erişilebilirliği dağıtım sonrası günlükten doğrulanır.
+- **Düzeltme (18 Aralık, telefon denemesi):** #147 sonrası günlükte `artist=False`: Spotify parçalarında `Track.artist_id` boş, sanatçı adı yalnız `UserTrackMeta.artist_names` içinde. iTunes sanatçı+başlık şart koştuğundan hiç çağrılmıyordu; sanatçı artık meta'dan alınır (süresi dolmamış, yalnız kendi kullanıcısının kaydı).
 - **Test:** `test_itunes.py` (DB'siz, 12) yerelde geçti; DB'li `test_preview.py` yerelde çalışmadı, CI doğrular.
 
 ## Eşzamansız kütüphane içe aktarma (13 Aralık 2026, dal `feat/library-import-async`, PR-D, #144)
