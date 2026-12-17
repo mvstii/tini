@@ -3,7 +3,7 @@ import itertools
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from test_lists_api import client, db, mk_artist, register, setup_user  # noqa: F401
 
 import app.preview as preview_mod
@@ -136,6 +136,50 @@ def test_itunes_primary_deezer_not_called(client, db):
     r = _get(client, h, itunes, deezer, track_id=t.id)
     assert r.json() == {"url": "http://apple/x.m4a", "title": "Smooth"}
     assert seen == [("Sade", "Smooth")]  # sanatçı Track.artist_id'den
+
+
+def test_itunes_artist_from_meta_when_track_has_no_artist_id(client, db):
+    """Spotify parçalarında Track.artist_id boştur; sanatçı UserTrackMeta.artist_names'ten gelir."""
+    h, t, _ = _track_with_meta(client, db, with_artist_id=False)
+    seen = []
+
+    def itunes(artist, title):
+        seen.append((artist, title))
+        return "http://apple/x.m4a", "Smooth"
+
+    def deezer(isrc, name):
+        raise AssertionError("Deezer çağrılmamalı")
+
+    r = _get(client, h, itunes, deezer, track_id=t.id)
+    assert r.json() == {"url": "http://apple/x.m4a", "title": "Smooth"}
+    assert seen == [("Sade", "Smooth")]
+
+
+def test_itunes_not_called_with_expired_meta(client, db):
+    h, t, _ = _track_with_meta(client, db, with_artist_id=False)
+    db.execute(
+        update(UserTrackMeta)
+        .where(UserTrackMeta.track_id == t.id)
+        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    db.flush()
+
+    def itunes(artist, title):
+        raise AssertionError("süresi dolmuş meta iTunes'a gönderilmemeli")
+
+    r = _get(client, h, itunes, lambda isrc, name: None, track_id=t.id)
+    assert r.json() == {"url": None, "title": None}
+
+
+def test_itunes_not_called_with_other_users_meta(client, db):
+    _, t, _ = _track_with_meta(client, db, with_artist_id=False)
+    h2 = register(client, f"o{next(_n)}@x.com")
+
+    def itunes(artist, title):
+        raise AssertionError("başka kullanıcının meta'sı iTunes'a gönderilmemeli")
+
+    r = _get(client, h2, itunes, lambda isrc, name: None, track_id=t.id)
+    assert r.json() == {"url": None, "title": None}
 
 
 def test_deezer_error_falls_back_from_itunes_error_and_both_fail_gives_empty_200(client, db):

@@ -192,17 +192,20 @@ def preview(
             .join(Track, Track.artist_id == Artist.id)
             .where(Track.id == track_id)
         )
-    title = (
-        db.scalar(
-            select(UserTrackMeta.title).where(
+    meta = (
+        db.execute(
+            select(UserTrackMeta.title, UserTrackMeta.artist_names).where(
                 UserTrackMeta.user_id == user.id,
                 UserTrackMeta.track_id == track_id,
                 UserTrackMeta.expires_at > datetime.now(UTC),
             )
-        )
+        ).first()
         if track_id
         else None
     )
+    title = meta.title if meta else None
+    if not name and meta and meta.artist_names:  # Spotify parçalarında Track.artist_id boştur
+        name = meta.artist_names[0]
     if not isrc and not name:
         log.info("preview kimlik yok track=%s artist=%s", track_id, artist_id)
         return empty
