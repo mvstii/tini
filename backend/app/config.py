@@ -392,6 +392,9 @@ class ArtworkSettings(BaseSettings):
     preview_cache_hours: int = 6  # bulunan iTunes önizlemesinin süreç içi önbellek süresi
     preview_miss_minutes: int = 30  # bulunamayanı yeniden deneme aralığı
     preview_cache_max: int = 2000  # önbellekteki en çok girdi
+    itunes_catalog_cache_hours: int = 6  # sanatçı kataloğu önbellek süresi
+    itunes_catalog_cache_max: int = 100  # önbellekteki en çok sanatçı
+    itunes_catalog_miss_minutes: int = 30  # sanatçı bulunamadıysa yeniden deneme aralığı
     deezer_block_minutes: int = 10  # Deezer 403/503 verince bu kadar çağrılmaz
 
 

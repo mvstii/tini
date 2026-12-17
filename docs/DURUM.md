@@ -17,7 +17,9 @@ Son güncelleme: 18 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - **Eşleşme:** sanatçı kelime olarak içermeli, karaoke/tribute/cover sanatçıları elenir, başlık birebir eşleşen önce gelir (yoksa parantez/feat/"- Remastered" kırpılmış eşleşme).
 - **Bilinen sınırlar:** önbellek ve limit işçi başınadır (prod tek işçi). `deezer_id` yolu (yeni çıkan parça) hâlâ Deezer'a bağlı, Render'da boş dönebilir. iTunes'un Render IP'sinden erişilebilirliği dağıtım sonrası günlükten doğrulanır.
 - **Düzeltme (18 Aralık, telefon denemesi):** #147 sonrası günlükte `artist=False`: Spotify parçalarında `Track.artist_id` boş, sanatçı adı yalnız `UserTrackMeta.artist_names` içinde. iTunes sanatçı+başlık şart koştuğundan hiç çağrılmıyordu; sanatçı artık meta'dan alınır (süresi dolmamış, yalnız kendi kullanıcısının kaydı).
-- **Test:** `test_itunes.py` (DB'siz, 12) yerelde geçti; DB'li `test_preview.py` yerelde çalışmadı, CI doğrular.
+- **Sanatçı kataloğu yedeği (18 Aralık, dal `fix/preview-itunes-artist-catalog`):** metin araması 37 gerçek şarkıda %78 (29/37) buldu; kaçanların çoğu Apple'da var ama arama bulamıyor. Metin araması boş dönerse sanatçının kendi kataloğu (`search?entity=musicArtist` → birebir ad eşleşmesi → `lookup?id=…&entity=song&limit=200`) taranır. Katalog süreç içi önbellekte (6 saat, boş katalog 30 dk, en çok 100 sanatçı), iTunes genel hız sınırına bağlı. Günlük yalnız sayı yazar (`itunes eşleşme yok arama_sonucu=… katalog_sarki=…`). Gerçek Apple ile uçtan uca: 7/9 (Frank Ocean, Tame Impala, Tyler, Mac Miller x2, Ezhel, Tarkan bulundu; Mabel Matiz ve Replikas Apple kataloğunda yok gibi).
+- **Dürüst sınır:** Apple'da olmayan şarkılar için sunucudan yedek yok (Deezer Render'dan 403). Çözüm adayı: telefonun Deezer'ı doğrudan çağırması (yeni IPA). Gerçek kapsama dağıtım sonrası günlükten ölçülüp karar verilecek. Soğuk bir sanatçı 4 genel izin harcar, yani ~4 soğuk kaçırma/dk.
+- **Test:** `test_itunes.py` (DB'siz, 18) yerelde geçti; DB'li `test_preview.py` yerelde çalışmadı, CI doğrular.
 
 ## Eşzamansız kütüphane içe aktarma (13 Aralık 2026, dal `feat/library-import-async`, PR-D, #144)
 
