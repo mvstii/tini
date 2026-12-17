@@ -25,7 +25,7 @@ from app.session_purge_scheduler import lifespan as session_purge_lifespan
 from app.tracks import comments_router, later_router, likes_router, search_router
 
 # uvicorn kök günlükçüyü yapılandırmaz: INFO satırları yalnız kendi işleyicisi olanlarda görünür.
-for _name in ("tini.request", "tini.refill"):
+for _name in ("tini.request", "tini.refill", "tini.preview"):
     logging.getLogger(_name).setLevel(logging.INFO)
     if not logging.getLogger(_name).handlers:
         _h = logging.StreamHandler()

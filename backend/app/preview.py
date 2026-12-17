@@ -3,6 +3,7 @@
 URL imzalı ve süreli olduğundan hiçbir yerde saklanmaz; ses dosyası da indirilmez (istemci yayın
 olarak çalar). Kaynak Deezer olduğundan yalnızca kapalı testte kullanılır
 (docs/ARCHITECTURE.md, "Kısa önizleme")."""
+import logging
 from collections.abc import Callable
 
 import httpx
@@ -26,6 +27,7 @@ from app.sources.deezer import DeezerClient
 from app.sources.http import SourceClient, SourceError
 
 router = APIRouter()
+log = logging.getLogger("tini.preview")
 
 
 def get_deezer(
@@ -78,15 +80,20 @@ def preview(
     if deezer_id is not None:  # yeni çıkan parça: Deezer kimliğiyle doğrudan
         try:
             found = by_id(deezer_id)
-        except SourceError:
+        except SourceError as e:
+            log.warning("preview deezer_id kaynak hatası: %s", e)
             return empty
         return {"url": found[0], "title": found[1]} if found else empty
     isrc = db.scalar(select(Track.isrc).where(Track.id == track_id)) if track_id else None
     name = db.scalar(select(Artist.name).where(Artist.id == artist_id)) if artist_id else None
     if not isrc and not name:
+        log.info("preview kimlik yok track=%s artist=%s", track_id, artist_id)
         return empty
     try:
         found = fetch(isrc, name)
-    except SourceError:
+    except SourceError as e:
+        log.warning("preview kaynak hatası track=%s: %s", track_id, e)
         return empty
+    if not found:
+        log.info("preview bulunamadı track=%s isrc=%s artist=%s", track_id, bool(isrc), bool(name))
     return {"url": found[0], "title": found[1]} if found else empty
