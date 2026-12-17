@@ -386,6 +386,13 @@ class ArtworkSettings(BaseSettings):
     miss_ttl_days: int = 3  # bulunamayanı yeniden deneme aralığı
     fill_limit: int = 16  # tek istekte en çok kaç sanatçı sorgulanır
     preview_enabled: bool = True  # kapalıysa /preview boş döner; istemci dinle düğmesini gizler
+    itunes_base_url: str = "https://itunes.apple.com"
+    itunes_country: str = "TR"
+    itunes_per_minute: int = 18  # tüm kullanıcılar için ortak iTunes sorgu sınırı
+    preview_cache_hours: int = 6  # bulunan iTunes önizlemesinin süreç içi önbellek süresi
+    preview_miss_minutes: int = 30  # bulunamayanı yeniden deneme aralığı
+    preview_cache_max: int = 2000  # önbellekteki en çok girdi
+    deezer_block_minutes: int = 10  # Deezer 403/503 verince bu kadar çağrılmaz
 
 
 class MetaPurgeSettings(BaseSettings):
