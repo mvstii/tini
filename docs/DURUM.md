@@ -1,12 +1,22 @@
 # Tını — Güncel Durum
 
-Son güncelleme: 13 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
+Son güncelleme: 18 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 
 ## Özet
 
 - **Faz:** Faz 0–5 tamamlandı (Faz 5 kapısı 1 Kasım 2026). Faz 6 kapısı gevşetilerek kapatıldı (2 Kasım 2026, `v0.1.0-mvp`; ayrıntı S5/S6). Sıradaki: Faz 7 (genel UI incelemesi, hesap silme, Apple/Google girişi, gizlilik/KVKK, mağaza; öncesinde Last.fm ticari izni). Faz 6 planı `docs/FAZ6_PLAN.md` (onaylandı 2 Kasım 2026; ücretli hiçbir şey yayın öncesine kadar yapılmaz: barındırma = makine + ücretsiz ngrok tüneli, testçiler Android/APK). Açık kalemler: sanatçı etiketleri, Last.fm izin e-postası (senin işin), Deezer/Apple MusicKit doğrulaması (Faz 7 öncesi).
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
+
+## Önizleme kaynağı: iTunes birincil, Deezer yedek (18 Aralık 2026, dal `feat/preview-itunes`)
+
+- **Sorun:** Render günlüğünde `preview kaynak hatası track=…: HTTP 403`. Deezer, Render'ın veri merkezi IP'sini reddediyor; `/preview` 200 dönüp `url` boş veriyor, oylama kartı "Bu şarkı için önizleme yok" diyor.
+- **Çözüm (yalnız sunucu):** `GET /preview` zinciri: süreç içi önbellek → iTunes Search (sanatçı + başlık) → Deezer. Yanıt biçimi `{"url","title"}` aynı, eski APK/IPA güncelleme istemeden düzelir.
+- **Veri kuralı:** Apple'a yalnız "sanatçı + başlık" arama metni gider (kullanıcı kimliği, ISRC, token yok; nötr User-Agent). Başlık kullanıcıya özel TTL'li önbellekten (`UserTrackMeta`, süresi dolmamış) okunur. Geliştirici onayı: 18 Aralık 2026.
+- **Koruma:** iTunes için genel hız sınırı (18/dk, kilit altında, yeniden deneme yok); sınır dolunca 429 değil Deezer'a düşülür. Deezer 403/503 verince 10 dk atlanır. Önbelleğe yalnız iTunes sonucu ve temiz "bulunamadı" girer (6 saat / 30 dk); Deezer imzalı URL'si ve kaynak hatası girmez.
+- **Eşleşme:** sanatçı kelime olarak içermeli, karaoke/tribute/cover sanatçıları elenir, başlık birebir eşleşen önce gelir (yoksa parantez/feat/"- Remastered" kırpılmış eşleşme).
+- **Bilinen sınırlar:** önbellek ve limit işçi başınadır (prod tek işçi). `deezer_id` yolu (yeni çıkan parça) hâlâ Deezer'a bağlı, Render'da boş dönebilir. iTunes'un Render IP'sinden erişilebilirliği dağıtım sonrası günlükten doğrulanır.
+- **Test:** `test_itunes.py` (DB'siz, 12) yerelde geçti; DB'li `test_preview.py` yerelde çalışmadı, CI doğrular.
 
 ## Eşzamansız kütüphane içe aktarma (13 Aralık 2026, dal `feat/library-import-async`, PR-D, #144)
 

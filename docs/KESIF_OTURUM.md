@@ -6,6 +6,7 @@ Son güncelleme: 2026-11-29 akşam (`main` = `origin/main` = `bb04322`; ayrınt�
 
 ## Aktif durum
 
+- **18 Aralık 2026 — önizleme iTunes birincil, Deezer yedek (`feat/preview-itunes`).** Deezer Render IP'sine 403 veriyordu. `/preview` zinciri önbellek → iTunes → Deezer; yanıt biçimi değişmedi. Açık: dağıtım sonrası günlükte iTunes'un Render'dan açıldığını doğrula (kapalıysa istemciden çağırma); `deezer_id` yolu hâlâ Deezer'a bağlı. Ayrıntı DURUM.md.
 - **13 Aralık 2026 — PR-D eşzamansız kütüphane içe aktarma (`feat/library-import-async`).** `POST /library/import?background=true` 202 döner, `GET /library/import/status` durumu verir (kullanıcı başına tek iş, nesil kimlikli, durum/Retry-After iş kaydında); parametresiz çağrı eski eşzamanlı yol. Mobil `importLibrary` yoklar (3 dk sınır). Bellek içi durum tek worker varsayar. DB'li backend testleri yerelde koşmadı (güvenli test DB yok), CI doğrulayacak. Sıradaki: PR aç, CI, birleştirme kararı (Render ~12 dk kesinti), `tini.refill` günlük kontrolü (Chrome eklentisi gerekir), yeni APK/IPA.
 - **4 Aralık 2026 — boş kuyruk düzeltmesi (`fix/refill-deadlock`).** Ayrıntı DURUM.md. Sıradaki: birleştirme sonrası Render günlüğünde `tini.refill` sayaçları (satır hiç yoksa `PROFILE_FAST_QUEUE_ENABLED` kontrolü), yeni APK/IPA ve telefon denemesi. Açık: soğuk başlangıç kararı, test/yerel `DATABASE_URL` koruması.
 
