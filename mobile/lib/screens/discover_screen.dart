@@ -251,7 +251,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         ),
                       ),
                       child: Text(
-                        'Seviye ${widget.state.level} · ${widget.state.total} Oy',
+                        TiniStrings.levelLabel(widget.state.level),
                         style: theme.textTheme.labelLarge?.copyWith(
                           color: c.primary,
                           fontWeight: FontWeight.w700,

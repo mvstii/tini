@@ -61,13 +61,10 @@ class RatingTopBar extends StatelessWidget {
     final c = TiniCosmicColors.of(context);
     final theme = Theme.of(context);
     final total = state.total;
+    final progress = state.levelProgress;
+    // Başlangıç turunda sayaç kalır (kilit açma eşiği); açıldıktan sonra yalnız seviye.
     final label = state.unlocked
-        ? TiniStrings.levelProgress(
-            state.level,
-            state.inLevel,
-            tourVotes,
-            total,
-          )
+        ? TiniStrings.levelLabel(progress.level)
         : TiniStrings.tourProgress(total, tourVotes);
     return SizedBox(
       height: 48,
@@ -91,7 +88,7 @@ class RatingTopBar extends StatelessWidget {
                 const SizedBox(height: 4),
                 TweenAnimationBuilder<double>(
                   key: ValueKey(state.level),
-                  tween: Tween(begin: 0, end: state.inLevel / tourVotes),
+                  tween: Tween(begin: 0, end: progress.fraction),
                   duration: const Duration(milliseconds: 300),
                   curve: Curves.easeOutCubic,
                   builder: (_, v, _) => ClipRRect(

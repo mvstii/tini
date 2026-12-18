@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'levels.dart';
 
 /// Oylama ekranının debug amaçlı zorlanan durumu (yalnızca `kDebugMode`).
 enum UiState { normal, loading, queueFetching, error }
@@ -53,8 +54,8 @@ class AppState extends ChangeNotifier {
   /// Profil ekranı için: debug "30 oy" düğmesi gerçek sayıyı değiştirmez, yalnızca kilidi açar.
   int get total => _serverTotal < _debugMin ? _debugMin : _serverTotal;
   bool get unlocked => total >= tourVotes;
-  int get level => total ~/ tourVotes + 1;
-  int get inLevel => total % tourVotes;
+  LevelProgress get levelProgress => levelProgressFor(total);
+  int get level => levelProgress.level;
 
   Map<int, int> get counts {
     final c = {for (var i = 1; i <= 6; i++) i: 0};

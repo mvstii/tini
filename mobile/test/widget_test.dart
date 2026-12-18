@@ -548,10 +548,9 @@ void main() {
       await open(tester, f.api);
       await tester.tap(find.byKey(const ValueKey('vote-4')));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Seviye 2 · 0 / $tourVotes · Toplam $tourVotes'),
-        findsOneWidget,
-      );
+      // Seviye başlığında oy sayıları yok; yalnız seviye ve ilerleme çubuğu.
+      expect(find.text('Seviye 2'), findsOneWidget);
+      expect(find.textContaining('Toplam'), findsNothing);
       expect(
         tester
             .widget<FractionallySizedBox>(

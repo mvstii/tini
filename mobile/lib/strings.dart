@@ -172,8 +172,6 @@ abstract final class TiniStrings {
       'Elenmez, yalnızca öneri sırasında geriye düşer.';
 
   // Oyla ekranı: ilerleme, araç ipuçları, kuyruk durumları
-  static String levelProgress(int level, int inLevel, int tour, int total) =>
-      'Seviye $level · $inLevel / $tour · Toplam $total';
   static String tourProgress(int total, int tour) => 'Başlangıç Turu · $total / $tour';
   static const autoplayOn = 'Otomatik çalma açık';
   static const autoplayOff = 'Otomatik çalma kapalı';

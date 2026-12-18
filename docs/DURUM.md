@@ -8,6 +8,13 @@ Son güncelleme: 18 Aralık 2026 · Her aşama (PR) sonrasında güncellenir.
 - **Faz 1 kapısı geçildi (30 Ekim 2026):** emülatörde hesap açıldı, Spotify bağlandı, kütüphane aktarıldı (531 bağlantı, 524 parça veritabanında).
 - **Faz 0:** tamamlandı. Kalan kullanıcı işleri: partners@last.fm'e izin e-postası, `.env.example` şablonunu geri koymak, Spotify'daki "tini-spike" ve "tini-spike-2" çalma listelerini silmek.
 
+## Seviye eğrisi (18 Aralık 2026, dal `feat/level-curve`)
+
+- **Değişiklik (yalnız mobil):** seviye başına gereken oy artar: 1→2 için 30 (başlangıç turu), sonra 40, 50, 60… (`mobile/lib/levels.dart`, `levelStepVotes = 10`). Seviye eşikleri toplamda 0, 30, 70, 120, 180… Saf fonksiyon `levelProgressFor(total)`.
+- **Arayüz:** Oyla üst çubuğu ve Keşfet rozeti artık oy sayısı göstermez; yalnız "Seviye N" ve ilerleme çubuğu. Başlangıç turu sayacı ("Başlangıç Turu · 3 / 30") kilit eşiği olduğu için kaldı.
+- **Dikkat:** eski formül (`total ~/ 30`) yüksek oylu hesaplarda seviyeyi düşürür (412 oy: 14 → 7). Kapalı testte tek kullanıcı var.
+- **Test:** yeni `levels_test.dart` (4), `flutter test` 254 geçti, `flutter analyze` temiz. Yeni APK/IPA gerekir.
+
 ## Önizleme kaynağı: iTunes birincil, Deezer yedek (18 Aralık 2026, dal `feat/preview-itunes`)
 
 - **Sorun:** Render günlüğünde `preview kaynak hatası track=…: HTTP 403`. Deezer, Render'ın veri merkezi IP'sini reddediyor; `/preview` 200 dönüp `url` boş veriyor, oylama kartı "Bu şarkı için önizleme yok" diyor.
